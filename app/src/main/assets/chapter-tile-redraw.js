@@ -24,22 +24,30 @@
   }
 
   function onMap() {
-    return !document.hidden && location.pathname.startsWith('/school/classroom/');
+    return !document.hidden && /^\/school\/classroom(?:\/\d+(?:\/\d+)?)?\/?$/.test(location.pathname);
   }
 
   function repaint() {
     if (!onMap()) return;
     for (const canvas of document.querySelectorAll(tiles)) {
+      const {top, right, bottom, left} = canvas.getBoundingClientRect();
+      if (bottom <= 0 || right <= 0 || top >= window.innerHeight || left >= window.innerWidth) continue;
       try { requestPaint(canvas); } catch { /* Incompatible site implementation. */ }
     }
   }
 
   // A canvas may also go blank without a contextrestored event. Bound recovery
   // time on an idle map without reading pixels or forcing continuous rendering.
-  let timer;
-  function sync() {
+  let timer, route;
+  function stop() {
     clearInterval(timer);
-    if (!onMap()) return;
+    timer = undefined;
+  }
+  function sync() {
+    if (!onMap()) return stop();
+    if (timer !== undefined && route === location.pathname) return;
+    stop();
+    route = location.pathname;
     repaint();
     timer = setInterval(repaint, 5000);
   }
@@ -47,7 +55,20 @@
   document.addEventListener('contextrestored', repaint, true);
   document.addEventListener('scrollend', repaint, true);
   window.addEventListener('pageshow', sync);
-  window.addEventListener('pagehide', () => clearInterval(timer));
-  window.navigation?.addEventListener('currententrychange', sync);
+  window.addEventListener('pagehide', stop);
+  if (window.navigation) {
+    window.navigation.addEventListener('currententrychange', sync);
+  } else {
+    window.addEventListener('popstate', sync);
+    for (const method of ['pushState', 'replaceState']) {
+      const original = history[method];
+      history[method] = function(...args) {
+        const oldPath = location.pathname;
+        const result = Reflect.apply(original, this, args);
+        if (location.pathname !== oldPath) sync();
+        return result;
+      };
+    }
+  }
   sync();
 })();

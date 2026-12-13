@@ -1,0 +1,30 @@
+Beast Academy v12.154.0 input compatibility
+
+The document-start adapter qualifies the main Banvas export of core module
+44317 on this deployment. The two v12.119.0 qualifications remain in place.
+The current core and vendor bundles are pinned by SHA-256 in
+scripts/input-test-bundles.json. The v12.154.0 vendor and trainer bundles
+examined alongside core contained no corresponding Banvas handlers. This
+check did not enumerate other async chunks or independent controls.
+
+Compared the exported engine dispatch, coordinates and event registration
+methods and six BanvasMouse methods with the older implementation. The new
+dispatch can also close a definition tooltip after the release. The adapter
+continues invoking this original dispatcher with the qualified contact list.
+The touch and DOM observers now start only after a matching engine is patched.
+
+Validation used both sets of pinned bundles with the existing Chromium fixture.
+The fixture passed modeled stale ID delivery, owner ordering and identifier
+reuse, trusted drag and multitouch, cancellation, reload, mixed deployments
+and changed signature fallback. It checks that a declined engine installs no
+touch capture listeners. Tool-local cancellation state remains outside the
+adapter's scope. A signed-out emulator also reported 44317
+patched while loading the live school page. The recurring tablet failure and
+actual lesson experience were not tested.
+
+  node scripts/fetch-input-test-bundles.mjs PRIVATE_OUTPUT_DIRECTORY v12.154.0
+  node scripts/test-retired-touch-guard.mjs PRIVATE_OUTPUT_DIRECTORY v12.154.0
+
+Leave the public bundle copies outside the repository. The test requires
+Playwright and Chromium. PLAYWRIGHT_MODULE and CHROMIUM_PATH can select local
+installations.

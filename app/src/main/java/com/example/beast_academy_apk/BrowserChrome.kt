@@ -106,6 +106,8 @@ internal class BrowserChrome(
 
     fun setCovered(covered: Boolean) {
         cover.visibility = if (covered) VISIBLE else GONE
+        browserHost.descendantFocusability = if (covered) FOCUS_BLOCK_DESCENDANTS else FOCUS_AFTER_DESCENDANTS
+        if (covered) cover.requestFocusFromTouch()
         // A covered lesson must also be absent from the accessibility focus tree.
         browserHost.importantForAccessibility = if (covered) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }

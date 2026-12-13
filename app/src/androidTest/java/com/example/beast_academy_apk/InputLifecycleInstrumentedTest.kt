@@ -38,13 +38,7 @@ class InputLifecycleInstrumentedTest {
             .putExtra("repairCancel", repairCancellation)
         val scenario = ActivityScenario.launch<InputLabActivity>(intent)
         awaitProbe(scenario)
-        val deadline = SystemClock.uptimeMillis() + 10000
-        var ready = false
-        while (!ready && SystemClock.uptimeMillis() < deadline) {
-            scenario.onActivity { ready = it.webView.width > 200 && it.webView.height > 200 && it.webView.hasWindowFocus() }
-            if (!ready) SystemClock.sleep(50)
-        }
-        check(ready) { "Fixture has no laid-out focused WebView" }
+        awaitInputHost(scenario)
         scenario.onActivity {
             val location = IntArray(2)
             it.webView.getLocationOnScreen(location)
@@ -120,6 +114,17 @@ class InputLifecycleInstrumentedTest {
             SystemClock.sleep(16)
         }
         error("Input host was not attached, visible, focused, and laid out")
+    }
+
+    // Native cancellation returns before Chromium dispatches touchcancel.
+    private fun awaitCancel(scenario: ActivityScenario<InputLabActivity>): JSONObject {
+        val deadline = SystemClock.uptimeMillis() + 3000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val state = snapshot(scenario)
+            if (state.getInt("cancels") > 0) return state
+            SystemClock.sleep(16)
+        }
+        error("The browser did not receive touchcancel")
     }
 
     private fun assertDrags(scenario: ActivityScenario<InputLabActivity>) {
@@ -244,7 +249,7 @@ class InputLifecycleInstrumentedTest {
         launch().use { scenario ->
             pressThree()
             scenario.onActivity { it.webView.cancelActiveTouches("cover closed test") }
-            val cancelled = snapshot(scenario)
+            val cancelled = awaitCancel(scenario)
             assertEquals("Cover cancellation left contacts: $cancelled", 0, cancelled.getJSONArray("active").length())
             releaseThree()
             assertDrags(scenario)
@@ -303,7 +308,7 @@ class InputLifecycleInstrumentedTest {
             val origin = evaluate(scenario, "performance.timeOrigin")
             pressThree()
             scenario.onActivity { it.webView.cancelActiveTouches("test interruption") }
-            val cancelled = snapshot(scenario)
+            val cancelled = awaitCancel(scenario)
             assertEquals(0, cancelled.getJSONArray("active").length())
             send(MotionEvent.ACTION_MOVE, 3, 30f)
             releaseThree()

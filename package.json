@@ -1,0 +1,5 @@
+{
+  "name": "beastacademy-android-checks",
+  "private": true,
+  "devDependencies": { "playwright": "1.65.0" }
+}

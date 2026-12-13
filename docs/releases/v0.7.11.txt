@@ -1,0 +1,57 @@
+Beast Academy Android 0.7.11 (18), December 13, 2026
+
+Distribution
+------------
+The main APK is now the non-debuggable release variant. It retains the original
+package and the existing debug signing certificate for update compatibility.
+This is a build-mode change, not a signing-key rotation. The lab fixtures,
+Compose UI and renderer hang hook are absent. WebView debugging defaults to
+off. Export first, then use the shell-only controls in ../adb-input-runbook.txt.
+
+Debug builds and the generated instrumentation target always use .inputlab.
+The -PinputLab=true property also selects that package for release builds.
+The tablet was in use and was left untouched on debug 0.7.10 (17).
+
+Review follow-up
+----------------
+- One steady ambient reading can establish a baseline. A magnetic shift and
+  sustained darkness are still required. A screen wake cannot open the case.
+- Pending speech is canceled on pause, replacement or navigation. Native
+  utterance IDs and a main-frame reply channel isolate callbacks by document.
+  Late fullscreen requests are rejected while paused. Back and keyboard
+  focus no longer reach a covered lesson.
+- School history becomes eligible for recovery after commit. Renderer teardown
+  avoids querying the dead view for its URL. This cannot restore unsaved state.
+- The app allows HTTPS navigation to beastacademy.com and the student login
+  host login.artofproblemsolving.com. Only the main Beast Academy document
+  receives the speech bridge. Other user-initiated HTTPS links open externally.
+  Protected WebView permission requests are denied. Third-party cookies,
+  mixed content and direct file/content access are disabled.
+- Chapter redraw requests target visible tiles on map routes. History changes
+  work with or without the Navigation API. Input observation for the compatibility
+  adapter waits for a qualified engine. See ../input-qualification-v12.154.0.txt.
+- Fresh capture directories, per-file status and final checksums protect the
+  evidence when a process exits. A trusted late move can trigger an idle check.
+  A clean terminal event re-arms snapshots. The writer reuses its file stream
+  and reports backlog and delay. Native boundary sampling is unchanged.
+
+Validation and limits
+---------------------
+Host validation covered both APKs, debug and release lint, JVM tests, the
+instrumentation target check, mock diagnostics, speech, tile and browser tests.
+Chromium 158 tested both pinned site versions. On a read-only Android 35
+emulator with Google WebView 147.0.7727.138, 19 debug lab tests passed.
+A signed-out release lab smoke check then caught a blocked sign-in redirect.
+The corrected build reached the Student Sign In form on the exact AoPS login
+origin. Four signed release lab tests then passed, including renderer
+replacement, pause and resume, diagnostics and 100 reloads. No credentials
+were entered. The emulator trace reported module
+44317 patched on the live school site. See ../input-qualification-v12.154.0.txt.
+
+The test-only cancel probe now waits for touchcancel before checking that the
+DOM contact list is empty. An earlier run sampled it before dispatch.
+
+Recurring frozen input remains open. The emulator and desktop Chromium cannot
+establish prevention on Vanadium. The original tile pixel loss, long-term power
+cost and device sensor behavior remain unverified. The release needs real-use
+validation of narration, login, uploads, video and third-party sign-in flows.

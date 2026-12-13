@@ -1,0 +1,10 @@
+{
+  "v12.119.0": {
+    "bundle_core.js": "10f2992e52b4347d5ca699d40ae272a4b7d0a6d5703c6f59666ec8a32abc8ce4",
+    "bundle_vendor.js": "72336f21d30d70e5c9ce2ced6d596f9d060739b2405de688d5e1c74c766cc61d"
+  },
+  "v12.154.0": {
+    "bundle_core.js": "4eb6d2eaa756d3d30a15b96bb55c3e083e1bb1a186ac4603f88802dab9baec4f",
+    "bundle_vendor.js": "3382bed9f8da3b66817dd1d37b2c3068513456bc2e28c2eee9c6cc451a4fb285"
+  }
+}

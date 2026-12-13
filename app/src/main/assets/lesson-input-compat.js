@@ -1,6 +1,6 @@
-/* Qualified v12.119.0 input compatibility. Installed before each document.
+/* Qualified v12.119.0 and v12.154.0 input compatibility. Installed before each document.
  * Install at document start, before the site's webpack runtime. It changes only
- * the two qualified Banvas handlers' contact lists and single-piece ownership.
+ * the qualified Banvas handlers' contact lists and single-piece ownership.
  * Per-engine single-contact ownership; no guessed tool-state rollback on cancel.
  */
 (function installLessonInputCompat() {
@@ -13,12 +13,15 @@
     return { status: 'too-late' };
 
   const signatures = {
+    44317: ['589:7d218112:aefd33ec', '114:65e11b0e:344bc19c', '594:1a62f287:3630ef4d'],
     54145: ['497:74dfca55:f8517db3', '114:65e11b0e:344bc19c', '594:f1adb855:17c409f7'],
     55417: ['507:91609954:97764302', '189:6308f9e3:34e0fec5', '598:928b0737:77ae1a35']
   };
   const mouseNames = ['resetMouseDownView', 'onTouchStart', 'onTouchMove',
     'onGlobalTouchEnd', 'onGlobalTouchMove', 'setLongHoverTimeout'];
   const mouseSignatures = {
+    44317: ['85:8d8ab4c3:24f34775','432:e2400622:f3f75be8','896:728bafba:6d5ede8',
+      '579:d299f2d0:1436712e','493:1d38aeaf:7406e241','174:e3f98d96:4e4e1cd4'],
     54145: ['85:8d8ab4c3:24f34775','432:dd55e616:27f8ee74','896:8ac06e1c:c156951e',
       '579:d299f2d0:1436712e','493:fcc9d644:3f17e59a','174:e3f98d96:4e4e1cd4'],
     55417: ['85:8d8ab4c3:24f34775','392:ee5e60d8:631cd38a','826:ab25c8a3:84ca62b9',
@@ -111,21 +114,21 @@
     }
   }
   const types = ['touchstart', 'touchmove', 'touchend', 'touchcancel'];
-  for (const type of types) window.addEventListener(type, observe, {capture: true, passive: true});
 
-  function qualifiedScript(file) {
+  function qualifiedScript(file, version) {
     const urls = Array.from(document.scripts, script => script.src).filter(Boolean)
       .map(src => new URL(src, location.href)).filter(url => url.pathname.endsWith('/' + file));
     return urls.length > 0 && urls.every(url => url.origin === location.origin &&
-      url.pathname === '/dist/v12.119.0/' + file);
+      url.pathname === '/dist/' + version + '/' + file);
   }
   function patch(exports, id) {
-    if (!qualifiedScript('bundle_core.js') || !qualifiedScript('bundle_vendor.js')) {
+    const version = id === 44317 ? 'v12.154.0' : 'v12.119.0';
+    if (!qualifiedScript('bundle_core.js', version) || !qualifiedScript('bundle_vendor.js', version)) {
       engines[id] = 'unsupported-deployment';
       report();
       return;
     }
-    const prototype = (id === 54145 ? exports : exports?.BanvasElement)?.prototype;
+    const prototype = (id === 55417 ? exports?.BanvasElement : exports)?.prototype;
     const names = ['onMouseEvent', 'getXYFromEvent', 'listenToInputEvents'];
     if (!prototype || !names.every((name, i) => typeof prototype[name] === 'function' &&
         fingerprint(prototype[name]) === signatures[id][i])) {
@@ -215,6 +218,7 @@
       if (descriptor) Object.defineProperty(prototype, 'onMouseEvent', descriptor);
       else delete prototype.onMouseEvent;
     });
+    if (restores.length === 1) observeInput();
     engines[id] = 'patched';
     report();
   }
@@ -251,16 +255,20 @@
     engines[id] = 'awaiting-module';
   }
   const forgetOwners = () => { for (const engine of owners.keys()) interrupt(engine); };
-  const removals = new MutationObserver(() => {
-    for (const engine of owners.keys()) {
-      if (!engine.canvas?.isConnected) interrupt(engine);
-    }
-  });
-  removals.observe(document, {childList: true, subtree: true});
   const hidden = () => { if (document.hidden) forgetOwners(); };
-  window.addEventListener('blur', forgetOwners);
-  window.addEventListener('pagehide', forgetOwners);
-  document.addEventListener('visibilitychange', hidden);
+  let removals;
+  function observeInput() {
+    for (const type of types) window.addEventListener(type, observe, {capture: true, passive: true});
+    window.addEventListener('blur', forgetOwners);
+    window.addEventListener('pagehide', forgetOwners);
+    document.addEventListener('visibilitychange', hidden);
+    removals = new MutationObserver(() => {
+      for (const engine of owners.keys()) {
+        if (!engine.canvas?.isConnected) interrupt(engine);
+      }
+    });
+    removals.observe(document, {childList: true, subtree: true});
+  }
   const state = {
     summary: () => ({ enabled, engines: {...engines}, active: active.size,
       retired: retired.size, adapted, ignored, evicted, ownerFiltered, interrupted, owners: owners.size,
@@ -276,7 +284,7 @@
       document.removeEventListener('visibilitychange', hidden);
       retired.clear();
       owners.clear();
-      removals.disconnect();
+      removals?.disconnect();
       report();
       return true;
     }
@@ -286,7 +294,7 @@
   // require(): vendor modules retain their original initialization order.
   window.webpackChunkba = [[['beast-input-compat-v1'], {}, require => {
     if (!enabled) return;
-    try { for (const id of [54145, 55417]) hook(require, id); }
+    try { for (const id of Object.keys(signatures).map(Number)) hook(require, id); }
     catch (_) { engines.bootstrap = 'unsupported-runtime'; }
     report();
   }]];

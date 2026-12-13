@@ -5,146 +5,156 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.util.Log
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import java.lang.ref.WeakReference
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONObject
+import java.util.Locale
 
-private const val TAG = "BeastAcademyApp"
-
+/** One main-thread speech session. A reply proxy belongs to one JavaScript document. */
 class AndroidSpeechSynthesis(
     context: Context,
-    private val onTtsUnavailable: () -> Unit
+    private val onTtsUnavailable: () -> Unit,
 ) : TextToSpeech.OnInitListener {
-
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val tts: TextToSpeech = TextToSpeech(context.applicationContext, this)
+    private val tts = TextToSpeech(context.applicationContext, this)
+    private var webView: WebView? = null
+    private var document: JavaScriptReplyProxy? = null
+    private var ready: Boolean? = null
+    private var active = false
+    private var closed = false
+    private var nextUtteranceId = 0L
+    private var utterance: Utterance? = null
 
-    @Volatile private var isReady = false
-    
-    private data class WebViewBinding(
-        val generation: Long,
-        val webView: WeakReference<WebView>
-    )
+    private data class Utterance(val nativeId: String, val pageId: Int, val text: String)
 
-    private val generationCounter = AtomicLong(0L)
-    @Volatile private var binding: WebViewBinding? = null
-    private val utteranceGenerations = ConcurrentHashMap<String, Long>()
+    fun install(view: WebView) {
+        check(webView == null)
+        webView = view
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            onTtsUnavailable()
+            return
+        }
 
-    fun attachWebView(wv: WebView, gen: Long) {
-        binding = WebViewBinding(gen, WeakReference(wv))
-        Log.d(TAG, "TTS attached to WebView generation $gen")
+        val origins = setOf("https://beastacademy.com")
+        WebViewCompat.addWebMessageListener(view, "BeastSpeech", origins) { source, message, _, mainFrame, reply ->
+            if (mainFrame && source === webView) {
+                val request = runCatching { JSONObject(message.data ?: "") }.getOrNull()
+                if (request != null) receive(request, reply)
+            }
+        }
+        WebViewCompat.addDocumentStartJavaScript(view, WebViewScripts.speechPolyfill, origins)
     }
 
-    fun detachWebView(wv: WebView) {
-        if (binding?.webView?.get() === wv) {
-            binding = null
-            utteranceGenerations.clear()
+    fun detachWebView(view: WebView) {
+        if (view !== webView) return
+        onNavigation(view)
+        webView = null
+    }
+
+    fun onNavigation(view: WebView) {
+        if (view !== webView) return
+        cancel()
+        document = null
+    }
+
+    fun setActive(value: Boolean) {
+        if (closed || active == value) return
+        active = value
+        if (!active) cancel()
+    }
+
+    private fun receive(request: JSONObject, reply: JavaScriptReplyProxy) {
+        val type = request.optString("type")
+        if (type == "connect") {
+            if (reply !== document) {
+                cancel()
+                document = reply
+            }
+            return
         }
+        if (reply !== document) return
+        when (type) {
+            "disconnect" -> {
+                cancel()
+                document = null
+            }
+            "cancel" -> cancel()
+            "speak" -> speak(request.optInt("id"), request.optString("text"))
+        }
+    }
+
+    private fun speak(pageId: Int, text: String) {
+        if (pageId <= 0) return
+        if (!active || ready == false || text.isEmpty() || text.length > TextToSpeech.getMaxSpeechInputLength()) {
+            reply("error", pageId)
+            return
+        }
+        utterance?.let { reply("end", it.pageId) } // The new utterance replaces the previous one.
+        val next = Utterance((++nextUtteranceId).toString(), pageId, text)
+        utterance = next
+        if (ready == true) start(next)
+    }
+
+    private fun start(next: Utterance) {
+        if (tts.speak(next.text, TextToSpeech.QUEUE_FLUSH, null, next.nativeId) != TextToSpeech.SUCCESS) {
+            utterance = null
+            reply("error", next.pageId)
+        }
+    }
+
+    fun cancel() {
+        val current = utterance ?: return
+        utterance = null
+        if (ready == true) tts.stop()
+        reply("cancel", current.pageId)
     }
 
     override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS) {
-            Log.e(TAG, "TTS Initialization failed (status=$status)")
-            mainHandler.post { onTtsUnavailable() }
-            return
-        }
-        val langResult = tts.setLanguage(Locale.US)
-        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-            Log.e(TAG, "TTS language not available (result=$langResult)")
-            mainHandler.post { onTtsUnavailable() }
-            return
-        }
-        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                dispatchToJs("window.__androidTtsStart", utteranceId, false)
-            }
-
-            override fun onDone(utteranceId: String?) {
-                dispatchToJs("window.__androidTtsDone", utteranceId, true)
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) {
-                dispatchToJs("window.__androidTtsError", utteranceId, true)
-            }
-
-            override fun onError(utteranceId: String?, errorCode: Int) {
-                dispatchToJs("window.__androidTtsError", utteranceId, true)
-            }
-
-            override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                dispatchToJs("window.__androidTtsDone", utteranceId, true)
-            }
-        })
-        isReady = true
-        Log.d(TAG, "TTS initialized successfully")
-    }
-
-    private fun dispatchToJs(functionName: String, utteranceId: String?, terminal: Boolean) {
-        val id = utteranceId ?: return
-        val expectedGeneration = utteranceGenerations[id] ?: return
-
-        if (terminal) {
-            utteranceGenerations.remove(id)
-        }
-
-        val quotedId = JSONObject.quote(id)
-
+        // Some TTS engines report failure during construction.
         mainHandler.post {
-            val current = binding ?: return@post
-            if (current.generation != expectedGeneration) {
+            if (closed) return@post
+            ready = status == TextToSpeech.SUCCESS &&
+                tts.setLanguage(Locale.US) >= TextToSpeech.LANG_AVAILABLE
+            if (ready != true) {
+                utterance?.let { reply("error", it.pageId) }
+                utterance = null
+                onTtsUnavailable()
                 return@post
             }
-
-            val webView = current.webView.get() ?: return@post
-
-            runCatching {
-                webView.evaluateJavascript(
-                    "if (typeof $functionName === 'function') { $functionName($quotedId); }",
-                    null
-                )
-            }.onFailure {
-                Log.w(TAG, "Dropping TTS callback", it)
-            }
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) = progress(id, "start")
+                override fun onDone(id: String?) = progress(id, "end")
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) = progress(id, "error")
+                override fun onError(id: String?, errorCode: Int) = progress(id, "error")
+                override fun onStop(id: String?, interrupted: Boolean) = progress(id, "end")
+            })
+            utterance?.let(::start)
         }
     }
 
-    @JavascriptInterface
-    fun speak(utteranceId: String?, text: String?): Boolean {
-        if (!isReady || text.isNullOrEmpty() || utteranceId.isNullOrEmpty()) {
-            Log.e(TAG, "TTS speak rejected (ready=$isReady id=$utteranceId len=${text?.length})")
-            return false
+    private fun progress(id: String?, type: String) {
+        mainHandler.post {
+            val current = utterance ?: return@post
+            if (current.nativeId != id) return@post
+            if (type != "start") utterance = null
+            reply(type, current.pageId)
         }
-        
-        val currentBinding = binding ?: return false
-        utteranceGenerations[utteranceId] = currentBinding.generation
-        
-        val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        if (result != TextToSpeech.SUCCESS) {
-            utteranceGenerations.remove(utteranceId)
-        }
-        return result == TextToSpeech.SUCCESS
     }
 
-    @JavascriptInterface
-    fun cancel() {
-        utteranceGenerations.clear()
-        if (isReady) tts.stop()
+    private fun reply(type: String, id: Int) {
+        val message = JSONObject().put("type", type).put("id", id)
+        document?.let { runCatching { it.postMessage(message.toString()) } }
     }
-
-    @JavascriptInterface
-    fun isReady(): Boolean = isReady
 
     fun shutdown() {
-        isReady = false
-        binding = null
-        utteranceGenerations.clear()
-        runCatching { tts.stop() }
-        runCatching { tts.shutdown() }
+        closed = true
+        cancel()
+        webView = null
+        document = null
+        tts.shutdown()
     }
 }

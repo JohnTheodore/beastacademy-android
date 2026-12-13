@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import java.io.File
 import java.io.ByteArrayOutputStream
+import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -22,8 +23,12 @@ internal object DiagnosticTrace {
     private const val MAX_BYTES = 262144L
     private const val MAX_PENDING_BYTES = 524288
     private val pendingBytes = AtomicInteger()
+    private val peakPendingBytes = AtomicInteger()
     private val droppedRecords = AtomicLong()
     private var persistedDropCount = 0L
+    private var maxWriterDelayMs = 0L
+    private var currentLog: FileOutputStream? = null
+    private var currentLogBytes = 0L
     private val moveTimes = mutableMapOf<String, Long>()
     private var writer: Handler? = null
     private var directory: File? = null
@@ -42,34 +47,59 @@ internal object DiagnosticTrace {
     }
 
     fun record(event: String) {
-        val line = "wall=${System.currentTimeMillis()} uptime=${SystemClock.uptimeMillis()} $event"
+        val recordedAt = SystemClock.uptimeMillis()
+        val line = "wall=${System.currentTimeMillis()} uptime=$recordedAt $event"
         if (BuildConfig.DEBUG) Log.i(TAG, line)
         val handler = writer ?: return
         // Bound the producer queue as well as disk storage. Slow storage must not make
         // an input storm retain unlimited strings/Runnables on the UI process heap.
         val bytes = line.length * 2
-        if (pendingBytes.addAndGet(bytes) > MAX_PENDING_BYTES) {
+        val queued = pendingBytes.addAndGet(bytes)
+        if (queued > MAX_PENDING_BYTES) {
             pendingBytes.addAndGet(-bytes)
             droppedRecords.incrementAndGet()
             return
         }
-        handler.post {
+        peakPendingBytes.accumulateAndGet(queued, ::maxOf)
+        val accepted = handler.post {
             runCatching {
+                maxWriterDelayMs = maxOf(maxWriterDelayMs, SystemClock.uptimeMillis() - recordedAt)
                 val dir = directory ?: return@runCatching
                 val file = File(dir, "current.log")
-                if (file.length() >= MAX_BYTES) {
-                    File(dir, "previous.log").delete()
-                    file.renameTo(File(dir, "previous.log"))
+                if (currentLog == null) currentLogBytes = file.length()
+                if (currentLogBytes >= MAX_BYTES) {
+                    closeCurrentLog()
+                    val previous = File(dir, "previous.log")
+                    check(!previous.exists() || previous.delete()) { "Cannot remove previous trace" }
+                    check(file.renameTo(previous)) { "Cannot rotate current trace" }
+                    currentLogBytes = 0L
                 }
+                val stream = currentLog ?: FileOutputStream(file, true).also { currentLog = it }
                 val dropped = droppedRecords.get()
-                if (dropped != persistedDropCount) {
-                    file.appendText("wall=${System.currentTimeMillis()} TRACE_GAP droppedRecords=$dropped\n")
-                    persistedDropCount = dropped
-                }
-                file.appendText(line + "\n")
-            }.onFailure { Log.w(TAG, "Unable to persist input trace", it) }
+                val gap = if (dropped != persistedDropCount) {
+                    "wall=${System.currentTimeMillis()} TRACE_GAP droppedRecords=$dropped\n"
+                } else ""
+                val data = "$gap$line\n".toByteArray(Charsets.UTF_8)
+                stream.write(data)
+                currentLogBytes += data.size
+                persistedDropCount = dropped
+            }.onFailure {
+                runCatching { closeCurrentLog() }
+                droppedRecords.incrementAndGet()
+                Log.w(TAG, "Unable to persist input trace", it)
+            }
             pendingBytes.addAndGet(-bytes)
         }
+        if (!accepted) {
+            pendingBytes.addAndGet(-bytes)
+            droppedRecords.incrementAndGet()
+        }
+    }
+
+    private fun closeCurrentLog() {
+        val stream = currentLog
+        currentLog = null
+        stream?.close()
     }
 
     fun touch(stage: String, event: MotionEvent, result: Boolean? = null) {
@@ -134,7 +164,8 @@ internal object DiagnosticTrace {
                 ZipOutputStream(output).use { zip ->
                     val metadata = "version=${BuildConfig.VERSION_NAME} code=${BuildConfig.VERSION_CODE} debug=${BuildConfig.DEBUG} " +
                         "pid=${android.os.Process.myPid()} wall=${System.currentTimeMillis()} uptime=${SystemClock.uptimeMillis()} " +
-                        "droppedRecords=${droppedRecords.get()} pendingBytes=${pendingBytes.get()}\n$sessionHeader\n"
+                        "droppedRecords=${droppedRecords.get()} pendingBytes=${pendingBytes.get()} " +
+                        "peakPendingBytes=${peakPendingBytes.get()} maxWriterDelayMs=$maxWriterDelayMs\n$sessionHeader\n"
                     zip.putNextEntry(ZipEntry("diagnostic-state.txt"))
                     zip.write(metadata.toByteArray(Charsets.UTF_8))
                     zip.closeEntry()

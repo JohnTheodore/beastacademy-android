@@ -22,7 +22,7 @@ collect read-only evidence if accessible; do not wake it automatically.
 2. Capture immediately
 ----------------------
 From the repository, run:
-  scripts/capture-input-diagnostics.sh SERIAL PRIVATE_OUTPUT_DIRECTORY
+  scripts/capture-input-diagnostics.sh SERIAL NEW_PRIVATE_OUTPUT_DIRECTORY
 
 The script checks that the app is already running, exports its ring first,
 captures app logcat, input/window/power/provider/package state and a screenshot,
@@ -32,9 +32,13 @@ It also copies the installed base APK and writes SHA256SUMS when a host hash
 tool is available. Version labels alone cannot identify locally modified builds.
 Host requirements are bash, adb, and unzip; Node with fetch/WebSocket support
 adds read-only page state, and curl provides a metadata-only fallback.
-Output directory/files are private (0700/0600). Inspect capture-state.txt and
-export validation/errors; do not assume a command's exit status means the
-archive is complete. Older installed debug APKs fall back to run-as tar.
+Output is private (directory 0700, files 0600). Supply a new directory for each
+capture or omit it to create a unique temporary directory. Inspect the initial
+and final PID, identity result, and per-artifact status in capture-state.txt.
+Failed artifacts can leave .partial files. Preserve those and SHA256SUMS even
+if the capture exits unsuccessfully after the app exits or changes PID.
+Older installed debug APKs fall back to run-as tar. CDP is optional. Failed
+evaluations are recorded in cdp-capture.txt without publishing a page state.
 
 On 2026-12-13 the Pixel Tablet was updated to debug 0.7.10 (17) with working ZIP
 export and an existing inspection endpoint. Check the current capture first.
@@ -72,9 +76,10 @@ persist across process death. If the UI thread cannot acknowledge the control,
 preserve its reported uncertainty and the private export; do not restart it.
 
 The persistent writer bounds both disk history and its pending memory queue.
-Exports report droppedRecords, and disk history retains TRACE_GAP markers when
-queue overflow occurs. Inspect both; any gap limits replay fidelity. A
-confirmed idle DOM/native mismatch preserves the surrounding ring without
+Exports report droppedRecords, peakPendingBytes, and maxWriterDelayMs. Disk
+history records TRACE_GAP markers after queue overflow or write failure. Any
+gap limits replay fidelity. Writer delay measures trace persistence backlog.
+A confirmed idle DOM/native mismatch preserves the surrounding ring without
 resetting the browser. Multiple incident snapshots rotate, so an older failure
 does not block collecting a newer one. If a provider cannot install document-
 start/web-message diagnostics, the trace records that limitation.
@@ -108,7 +113,14 @@ An engine left dragging after touchcancel is different evidence from contacts
 reappearing in trusted DOM TouchLists without a native cancel. See
 frontend-touch-audit.txt and touch-reliability-plan.txt for scope and test limits.
 
-Version 0.7.8 installs a guarded input compatibility module on each matching new
+Version 0.7.11 uses a non-debuggable release APK. The latest observed tablet
+build was debug 0.7.10. Verify which one is installed before enabling inspection.
+Check the trace metadata for peakPendingBytes, maxWriterDelayMs and droppedRecords.
+The adapter now recognizes v12.154.0 main module 44317 alongside the previous
+v12.119.0 pair. Check the live engine status in a lesson. An awaiting-module
+entry on the chapter map does not establish whether a lesson was patched.
+
+Version 0.7.8 introduced a guarded input compatibility module on each matching new
 page. Capture input-compat trace records and __beastInputCompatStatus alongside
 raw DOM contacts. Record whether each engine patched, declined its deployment or
 signature, or lacked document-start support. The read-only CDP capture includes
@@ -160,7 +172,8 @@ checks before calling a candidate a permanent fix.
 
 Isolated tests
 --------------
-Build -PinputLab=true and verify applicationId ends in .inputlab before installing
+Debug is always .inputlab from 0.7.11. Use -PinputLab=true for a release lab.
+Verify the installed and test target IDs end in .inputlab before installing
 or instrumenting. Prefer a disposable/read-only emulator. Never instrument the
 child's main package. The physical tablet's Vanadium version must be recorded
 separately from the emulator/Desktop Chromium version. Native fixture tests must

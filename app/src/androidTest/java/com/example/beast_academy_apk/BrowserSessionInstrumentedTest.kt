@@ -44,6 +44,30 @@ class BrowserSessionInstrumentedTest {
         return result
     }
 
+    @Test fun rendererExitReplacesOnlyTheFailedView() {
+        check(InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".inputlab"))
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 29)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            loadFixture(scenario)
+            lateinit var original: WebView
+            scenario.onActivity {
+                original = browser(it)
+                assertFalse(original.settings.allowFileAccess)
+                assertFalse(original.settings.allowContentAccess)
+                assertFalse(android.webkit.CookieManager.getInstance().acceptThirdPartyCookies(original))
+                assertTrue(checkNotNull(original.webViewRenderProcess).terminate())
+            }
+            val deadline = SystemClock.uptimeMillis() + 10000
+            var replaced = false
+            while (!replaced && SystemClock.uptimeMillis() < deadline) {
+                scenario.onActivity { replaced = browser(it) !== original && browser(it).isAttachedToWindow }
+                if (!replaced) SystemClock.sleep(50)
+            }
+            assertTrue("Renderer exit must create a fresh attached WebView", replaced)
+            loadFixture(scenario)
+        }
+    }
+
     @Test fun activityPauseResumeAndLateCallbacksPreserveCurrentSession() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".inputlab")) { "Never launch or instrument the child's app" }
@@ -58,6 +82,17 @@ class BrowserSessionInstrumentedTest {
                 oldChrome = checkNotNull(browser(it).webChromeClient)
             }
             scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.onActivity { activity ->
+                var rejected = false
+                val fullscreen = View(activity)
+                oldChrome.onShowCustomView(fullscreen) { rejected = true }
+                assertTrue("A paused view must reject late fullscreen", rejected)
+                assertNull(fullscreen.parent)
+                val message = android.os.Message.obtain()
+                message.obj = browser(activity).WebViewTransport()
+                assertFalse(oldChrome.onCreateWindow(first, false, true, message))
+                message.recycle()
+            }
             scenario.moveToState(Lifecycle.State.RESUMED)
             assertEquals(firstOrigin, evaluate(scenario, "performance.timeOrigin"))
             scenario.onActivity { assertSame(first, browser(it)) }

@@ -9,9 +9,9 @@ class CoverGuardTest {
     private val changes = mutableListOf<Pair<Boolean, String>>()
     private val guard = CoverGuard(null) { covered, reason -> changes += covered to reason }
 
-    private fun warm() = listOf(0L, 500L, 1_000L, 1_500L).forEach {
-        guard.onLight(100f, it)
-        guard.onField(50f, it)
+    private fun warm() {
+        guard.onLight(100f, 0L) // No more samples while the room stays at the same brightness.
+        listOf(0L, 500L, 1_000L, 1_500L).forEach { guard.onField(50f, it) }
     }
 
     private fun close() {

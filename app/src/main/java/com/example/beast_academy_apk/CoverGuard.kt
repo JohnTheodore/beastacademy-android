@@ -26,6 +26,7 @@ internal class CoverGuard(
         private set
     private var listening = false
     private var firstMillis: Long? = null
+    private var fieldSamples = 0
     private val taps = ArrayDeque<Long>()
     private val light = Signal { base, lux -> base >= 1f && lux <= max(0.5f, base * 0.15f) && base - lux >= 0.5f }
     private val field = Signal { base, uT -> abs(uT - base) >= max(20f, base * 0.2f) }
@@ -76,8 +77,9 @@ internal class CoverGuard(
     private fun sample(signal: Signal, value: Float, timeMillis: Long) {
         if (!value.isFinite() || value < 0f) return
         val first = firstMillis ?: timeMillis.also { firstMillis = it }
-        signal.count++
-        val warm = timeMillis - first >= 1_500L && light.count >= 3 && field.count >= 3
+        // Light is on-change. One stable reading is enough to establish its baseline.
+        if (signal === field) fieldSamples++
+        val warm = timeMillis - first >= 1_500L && fieldSamples >= 3
         signal.update(value, timeMillis, warm)
         val lightSince = light.closedSince ?: return
         val fieldSince = field.closedSince ?: return
@@ -95,13 +97,13 @@ internal class CoverGuard(
 
     private fun resetSignals() {
         firstMillis = null
+        fieldSamples = 0
         light.reset()
         field.reset()
     }
 
     /** One sensor's slow-moving baseline and when its reading began to look closed. */
     private class Signal(private val looksClosed: (baseline: Float, value: Float) -> Boolean) {
-        var count = 0
         var closedSince: Long? = null
         private var baseline: Float? = null
 
@@ -113,7 +115,6 @@ internal class CoverGuard(
         }
 
         fun reset() {
-            count = 0
             closedSince = null
             baseline = null
         }

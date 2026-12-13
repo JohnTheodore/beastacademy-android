@@ -1,38 +1,30 @@
 package com.example.beast_academy_apk
 
-import android.annotation.SuppressLint
-import android.content.Context
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
-import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
-import android.view.MotionEvent
 import android.webkit.*
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.core.content.ContextCompat
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "BeastAcademyApp"
 private const val POPUP_TIMEOUT_MS = 10000L
 private const val AUDIO_STATE_CLEANUP_TIMEOUT_MS = 250L
-private const val DEFAULT_START_URL = "https://beastacademy.com/school"
 
 
 enum class RecoveryReason {
@@ -57,18 +49,19 @@ class BeastAcademyWebViewController(
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var host: FrameLayout? = null
+    private lateinit var host: FrameLayout
     private var currentWebView: WebView? = null
-    private val generation = AtomicLong(0)
-    
-    private val popupWebViews = Collections.newSetFromMap(java.util.IdentityHashMap<WebView, Boolean>())
-    
+    private var generation = 0L
+
+    private val popupWebViews = mutableSetOf<WebView>()
+
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
-    
-    private var lastSafeUrl: String = DEFAULT_START_URL
+
+    private val navigation = BrowserNavigation()
+    private val active get() = !isDisposed && !isPaused
     private val recoveryLimiter = RecoveryLimiter()
-    
+
     private var pendingWebViewPause: Runnable? = null
     private var isDisposed = false
     private var isPaused = false
@@ -76,139 +69,57 @@ class BeastAcademyWebViewController(
     private val pauseCompletion = PauseCompletion()
     private var pickerInFlight = false
     private var rendererUnresponsive = false
-    
+
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     var filePickerLauncher: ActivityResultLauncher<Array<String>>? = null
 
     fun diagnosticState(): String =
         "controller paused=$isPaused pendingPause=${pendingWebViewPause != null} " +
             "recreateOnResume=$recreateOnResume webView=${currentWebView != null} " +
-            "customView=${customView != null} generation=${generation.get()}"
-
+            "customView=${customView != null} generation=$generation"
 
     fun attachHost(newHost: FrameLayout) {
         check(!isDisposed) { "Cannot attach a closed browser session" }
-        check(host == null || host === newHost) { "A browser session has one stable host" }
-        if (host === newHost) return
+        check(!::host.isInitialized)
         host = newHost
-        if (currentWebView == null) {
-            requestRecovery(RecoveryReason.FALLBACK)
-        } else {
-            val wv = currentWebView!!
-            check(wv.parent == null) { "Detach the previous host explicitly" }
-            newHost.addView(wv)
-        }
+        requestRecovery(RecoveryReason.FALLBACK)
     }
 
-    fun detachHost(oldHost: FrameLayout) {
-        if (host === oldHost) {
-            (currentWebView as? BeastAcademyWebView)?.cancelActiveTouches("host detached")
-            currentWebView?.let(oldHost::removeView)
-            host = null
-        }
-    }
-
-    private fun getDesktopUserAgent(context: Context): String {
-        val defaultUA = WebSettings.getDefaultUserAgent(context)
-        val chromeToken = Regex("Chrome/([\\d.]+)").find(defaultUA)?.groupValues?.get(1)
-            ?: "122.0.0.0"
-        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeToken Safari/537.36"
-    }
-
-    @SuppressLint("SetJavaScriptEnabled")
     private fun createMainWebView(): WebView {
         val wv = BeastAcademyWebView(activity)
         wv.installInputDiagnostics()
-        LessonInputCompatibility.install(wv)
-        val gen = generation.incrementAndGet()
+        wv.configureBrowser()
+        val gen = ++generation
         rendererUnresponsive = false
-        
+
         wv.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         wv.keepEdgeTouchesInApp()
-        if (BuildConfig.DEBUG) {
-            wv.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    DiagnosticTrace.record("webview touch down ${diagnosticState()}")
-                }
-                false
-            }
-        }
         DiagnosticTrace.record("webview created generation=$gen ${diagnosticState()}")
-
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(wv, true)
-        }
-
-        wv.addJavascriptInterface(speechBridge, "AndroidSpeech")
-        speechBridge.attachWebView(wv, gen)
-        
-        if (BuildConfig.DEBUG) {
-            wv.addJavascriptInterface(object {
-                @JavascriptInterface
-                @Suppress("unused")
-                fun hangRenderer() {
-                    Log.d(TAG, "DEBUG: Hanging renderer for 30s")
-                    val end = SystemClock.uptimeMillis() + 30000
-                    while (SystemClock.uptimeMillis() < end) {
-                        // Blocking renderer thread for testing.
-                    }
-                }
-            }, "AndroidDebug")
-        }
-
-        wv.settings.apply {
-            userAgentString = getDesktopUserAgent(activity)
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            allowFileAccess = true
-            allowContentAccess = true
-            javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(true)
-        }
-
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            runCatching {
-                val script = wv.context.assets.open("chapter-tile-redraw.js")
-                    .bufferedReader().use { it.readText() }
-                WebViewCompat.addDocumentStartJavaScript(wv, script, setOf("https://beastacademy.com"))
-            }.onFailure {
-                DiagnosticTrace.record("chapter tile redraw unavailable: ${it.javaClass.simpleName}")
-            }
-            WebViewCompat.addDocumentStartJavaScript(wv, WebViewScripts.speechPolyfill, setOf("*"))
-            WebViewCompat.addDocumentStartJavaScript(wv, WebViewScripts.audioLifecycle, setOf("*"))
-        }
+        speechBridge.install(wv)
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                if (owns(wv, gen)) showCustomView(view, callback) else callback?.onCustomViewHidden()
+                if (active && owns(wv, gen)) showCustomView(view, callback) else callback?.onCustomViewHidden()
             }
 
             override fun onHideCustomView() {
                 if (owns(wv, gen)) hideCustomView()
             }
 
-            override fun onPermissionRequest(request: PermissionRequest?) {
-                request?.grant(request.resources)
-            }
+            // Lessons require no camera, microphone, MIDI or other protected resources.
+            override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (owns(view, gen)) {
-                    onProgressChanged(newProgress)
-                }
+                if (owns(view, gen)) onProgressChanged(newProgress)
             }
 
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
-                if (!owns(view, gen) || isPaused) return false
+                if (!active || !owns(view, gen) || !isUserGesture) return false
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val popup = createPopupWebView(activity, gen)
+                val popup = createPopupWebView(gen)
                 transport.webView = popup
                 resultMsg.sendToTarget()
                 return true
@@ -220,7 +131,8 @@ class BeastAcademyWebViewController(
                 fileChooserParams: FileChooserParams?
             ): Boolean {
                 val launcher = filePickerLauncher
-                if (!owns(webView, gen) || launcher == null || isPaused || pickerInFlight) return false
+                if (!active || !owns(webView, gen) || launcher == null || pickerInFlight ||
+                    !BrowserNavigation.trusted(webView?.url)) return false
                 completeFilePicker(null)
                 this@BeastAcademyWebViewController.filePathCallback = filePathCallback
                 val acceptTypes = fileChooserParams?.acceptTypes
@@ -239,57 +151,55 @@ class BeastAcademyWebViewController(
                     true // Cancellation was delivered; the request has been handled.
                 }
             }
-            
-            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                val m = consoleMessage ?: return true
-                if (BuildConfig.DEBUG || m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                    Log.d(TAG, "JS [${m.messageLevel()}]: ${m.message()}")
-                }
+
+            override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
+                if (BuildConfig.DEBUG) Log.d(TAG, "JS: ${message?.message()}")
                 return true
             }
         }
 
         wv.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                if (owns(view, gen) && url != null && isSafeUrl(url)) {
-                    lastSafeUrl = url
-                    DiagnosticTrace.record("navigation generation=$gen url=${sanitizeUrl(url)}")
-                }
-            }
-            
-            override fun onPageCommitVisible(view: WebView?, url: String?) {
-                if (owns(view, gen)) onRecoveryStateChanged(RecoveryState.Healthy)
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
                 if (!owns(view, gen)) return
-                view?.evaluateJavascript("""
-                    (function() {
-                      function resume() {
-                        if (window.Howler && Howler.ctx && Howler.ctx.state === 'suspended') {
-                          try { Howler.ctx.resume(); } catch(e) {}
-                        }
-                      }
-                      if (!window.__baResumeHooked) {
-                        window.__baResumeHooked = true;
-                        document.addEventListener('touchstart', resume, true);
-                        document.addEventListener('mousedown', resume, true);
-                      }
-                    })();
-                """.trimIndent(), null)
+                navigation.started()
+                speechBridge.onNavigation(wv)
+                completeFilePicker(null)
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = false
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                if (!owns(view, gen)) return
+                navigation.committed(url)
+                DiagnosticTrace.record("navigation generation=$gen url=${sanitizeUrl(url)}")
+                onRecoveryStateChanged(RecoveryState.Healthy)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                if (owns(view, gen)) navigation.history(url)
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (owns(view, gen) && request.isForMainFrame) navigation.failed()
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                if (owns(view, gen) && request.isForMainFrame) navigation.failed()
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame || BrowserNavigation.openInApp(request.url.toString())) return false
+                if (active && owns(view, gen) && request.hasGesture()) activity.openExternal(request.url)
+                return true
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                request.blockUntrustedNavigation()
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 if (!owns(view, gen)) return true
-                val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    detail?.didCrash() == true
-                } else {
-                    false
-                }
+                val didCrash = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail?.didCrash() == true
                 val reason = if (didCrash) RecoveryReason.RENDERER_CRASHED else RecoveryReason.RENDERER_KILLED
-                logRendererIncident("onRenderProcessGone", view ?: wv, gen, reason, detail)
+                logRendererIncident("onRenderProcessGone", gen, reason, detail)
+                wv.rendererGone()
                 requestRecovery(reason, view)
                 return true
             }
@@ -311,21 +221,14 @@ class BeastAcademyWebViewController(
         return wv
     }
 
-    private fun isSafeUrl(url: String): Boolean {
-        val uri = Uri.parse(url)
-        return uri.scheme == "https" && (uri.host == "beastacademy.com" || uri.host?.endsWith(".beastacademy.com") == true)
-    }
-
-    private fun createPopupWebView(context: Context, ownerGeneration: Long): WebView {
-        val popup = WebView(context)
+    private fun createPopupWebView(ownerGeneration: Long): WebView {
+        val popup = WebView(activity)
         popupWebViews.add(popup)
-        var handled = false
 
         fun handleInMainWebView(uri: Uri): Boolean {
-            if (handled) return true
-            handled = true
-            if (!isDisposed && ownerGeneration == generation.get() && !isPaused) {
-                currentWebView?.loadUrl(uri.toString())
+            if (active && ownerGeneration == generation && popup in popupWebViews) {
+                if (BrowserNavigation.openInApp(uri.toString())) currentWebView?.loadUrl(uri.toString())
+                else activity.openExternal(uri)
             }
             destroyPopupWebView(popup)
             return true
@@ -333,8 +236,7 @@ class BeastAcademyWebViewController(
 
         popup.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val uri = request?.url ?: return false
-                return handleInMainWebView(uri)
+                return request?.isForMainFrame == true && handleInMainWebView(request.url)
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -350,9 +252,7 @@ class BeastAcademyWebViewController(
             }
         }
 
-        mainHandler.postDelayed({
-            if (!handled) destroyPopupWebView(popup)
-        }, POPUP_TIMEOUT_MS)
+        mainHandler.postDelayed({ destroyPopupWebView(popup) }, POPUP_TIMEOUT_MS)
 
         return popup
     }
@@ -361,8 +261,6 @@ class BeastAcademyWebViewController(
         if (wv == null || !popupWebViews.remove(wv)) return
         runCatching {
             (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.stopLoading()
-            wv.removeAllViews()
             wv.destroy()
         }
     }
@@ -383,7 +281,7 @@ class BeastAcademyWebViewController(
             recreateOnResume = true
             return
         }
-        
+
         if (reason != RecoveryReason.MANUAL_RELOAD && !recoveryLimiter.recordAndCheck()) {
             onRecoveryStateChanged(RecoveryState.Failed("Beast Academy keeps stopping."))
             destroyMainWebView(currentWebView)
@@ -393,35 +291,29 @@ class BeastAcademyWebViewController(
         cancelPendingWebViewPause()
         pauseCompletion.invalidate()
         onRecoveryStateChanged(RecoveryState.Recovering)
-        
-        val oldView = currentWebView
-        popupWebViews.toList().forEach(::destroyPopupWebView)
-        destroyMainWebView(oldView)
-        
+
+        destroyMainWebView(currentWebView)
+
         val newView = createMainWebView()
         currentWebView = newView
-        host?.addView(newView)
-        newView.loadUrl(lastSafeUrl)
+        host.addView(newView)
+        navigation.started()
+        newView.loadUrl(navigation.restartUrl)
     }
 
     private fun destroyMainWebView(wv: WebView?) {
         if (wv == null) return
-        
-        if (wv === currentWebView) {
-            currentWebView = null
-        }
-        
+
+        if (wv === currentWebView) currentWebView = null
+        popupWebViews.toList().forEach(::destroyPopupWebView)
+
         (wv as? BeastAcademyWebView)?.cancelActiveTouches("session destroyed")
         hideCustomView()
         completeFilePicker(null)
         speechBridge.detachWebView(wv)
-        
+
         runCatching {
-            wv.stopLoading()
-            wv.removeJavascriptInterface("AndroidSpeech")
-            if (BuildConfig.DEBUG) wv.removeJavascriptInterface("AndroidDebug")
             (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.removeAllViews()
             wv.destroy()
         }.onFailure {
             Log.e(TAG, "Failed to destroy main WebView", it)
@@ -429,7 +321,7 @@ class BeastAcademyWebViewController(
     }
 
     private fun owns(view: WebView?, gen: Long): Boolean =
-        !isDisposed && view != null && view === currentWebView && gen == generation.get()
+        !isDisposed && view != null && view === currentWebView && gen == generation
 
     fun onFilePickerResult(uris: Array<Uri>?) {
         pickerInFlight = false
@@ -444,7 +336,7 @@ class BeastAcademyWebViewController(
 
     private fun onRendererUnresponsive(view: WebView, gen: Long) {
         if (!owns(view, gen)) return
-        logRendererIncident("onRendererUnresponsive", view, gen, RecoveryReason.RENDERER_HUNG, null)
+        logRendererIncident("onRendererUnresponsive", gen, RecoveryReason.RENDERER_HUNG, null)
         // A delayed renderer can recover. Preserve the lesson and evidence until the user
         // explicitly chooses Reload; only an actual renderer exit warrants auto recovery.
         if (!rendererUnresponsive) DiagnosticTrace.preserveFailure("renderer unresponsive generation=$gen")
@@ -461,30 +353,17 @@ class BeastAcademyWebViewController(
 
     private fun logRendererIncident(
         event: String,
-        view: WebView,
         gen: Long,
         reason: RecoveryReason,
         detail: RenderProcessGoneDetail?
     ) {
-        val pkg = WebViewCompat.getCurrentWebViewPackage(activity)
-        val appVersion = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        
-        Log.e(TAG, "Renderer Incident: $event")
-        Log.e(TAG, "  App: ${activity.packageName} ${appVersion.versionName} (${PackageInfoCompat.getLongVersionCode(appVersion)})")
-        Log.e(TAG, "  Android: SDK ${Build.VERSION.SDK_INT}, Model ${Build.MODEL}")
-        Log.e(TAG, "  Reason: $reason")
-        Log.e(TAG, "  Generation: $gen")
-        Log.e(TAG, "  URL: ${sanitizeUrl(view.url)}")
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail != null) {
-            Log.e(TAG, "  Did Crash: ${detail.didCrash()}")
-            Log.e(TAG, "  Exit Priority: ${detail.rendererPriorityAtExit()}")
-        }
-        
-        Log.e(TAG, "  WebView Provider: ${pkg?.packageName} (${pkg?.versionName})")
-        Log.e(TAG, "  Activity State: ${activity.lifecycle.currentState}")
-        Log.e(TAG, "  Popups: ${popupWebViews.size}")
-        Log.e(TAG, "  Custom View: ${customView != null}")
+        // The trace header already contains build, device and provider versions.
+        val priority = if (Build.VERSION.SDK_INT >= 26) detail?.rendererPriorityAtExit() else null
+        val message = "$event generation=$gen reason=$reason priority=$priority " +
+            "restart=${sanitizeUrl(navigation.restartUrl)} activity=${activity.lifecycle.currentState} " +
+            "popups=${popupWebViews.size} customView=${customView != null}"
+        DiagnosticTrace.record(message)
+        Log.e(TAG, message)
     }
 
     private fun sanitizeUrl(url: String?): String {
@@ -497,15 +376,8 @@ class BeastAcademyWebViewController(
 
     private fun showCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
         DiagnosticTrace.record("custom view show requested ${diagnosticState()}")
-        if (customView != null) {
-            hideCustomView()
-        }
-        if (view == null) {
-            callback?.onCustomViewHidden()
-            return
-        }
-        
-        if (activity.isFinishing || activity.isDestroyed) {
+        hideCustomView()
+        if (view == null || activity.isFinishing || activity.isDestroyed) {
             callback?.onCustomViewHidden()
             return
         }
@@ -527,13 +399,13 @@ class BeastAcademyWebViewController(
         DiagnosticTrace.record("custom view shown ${diagnosticState()}")
     }
 
-    fun hideCustomView() {
+    private fun hideCustomView() {
         val view = customView ?: return
         DiagnosticTrace.record("custom view hide ${diagnosticState()}")
         val decor = activity.window.decorView as ViewGroup
         decor.removeView(view)
         customView = null
-        
+
         val callback = customViewCallback
         customViewCallback = null
         runCatching { callback?.onCustomViewHidden() }
@@ -542,6 +414,7 @@ class BeastAcademyWebViewController(
     }
 
     fun handleBack(): Boolean {
+        if (!active) return true
         if (customView != null) {
             hideCustomView()
             return true
@@ -576,13 +449,16 @@ class BeastAcademyWebViewController(
     private fun pauseAudio(forScreenOff: Boolean) {
         if (isDisposed) return
 
+        val alreadyPaused = isPaused
+        isPaused = true
+        speechBridge.setActive(false)
         (currentWebView as? BeastAcademyWebView)?.cancelActiveTouches("pause screenOff=$forScreenOff")
 
         hideCustomView()
-        speechBridge.cancel()
+        popupWebViews.toList().forEach(::destroyPopupWebView)
 
         val wv = currentWebView
-        val audioMuted = setAllWebViewAudioMuted(muted = true)
+        val audioMuted = wv == null || setWebViewAudioMuted(wv, true)
         DiagnosticTrace.record("pauseAudio screenOff=$forScreenOff audioMuted=$audioMuted ${diagnosticState()}")
 
         // MUTE_AUDIO is the only WebView API that synchronously silences every audio source.
@@ -591,16 +467,13 @@ class BeastAcademyWebViewController(
         if (forScreenOff && !audioMuted) {
             Log.w(TAG, "WebView audio muting is unsupported; destroying WebViews on screen-off")
             cancelPendingWebViewPause()
-            recreateOnResume = wv != null
+            recreateOnResume = true
             destroyMainWebView(wv)
-            popupWebViews.toList().forEach { destroyPopupWebView(it) }
-            isPaused = true
             pauseCompletion.invalidate()
             return
         }
 
-        if (isPaused) return
-        isPaused = true
+        if (alreadyPaused) return
         val generation = pauseCompletion.begin()
         if (wv == null) return
 
@@ -627,21 +500,11 @@ class BeastAcademyWebViewController(
         DiagnosticTrace.record("webview pausing generation=$generation ${diagnosticState()}")
         runCatching { wv.onPause() }
         DiagnosticTrace.record("webview paused generation=$generation")
-        popupWebViews.toList().forEach { popup -> runCatching { popup.onPause() } }
     }
 
     private fun cancelPendingWebViewPause() {
         pendingWebViewPause?.let(mainHandler::removeCallbacks)
         pendingWebViewPause = null
-    }
-
-    private fun setAllWebViewAudioMuted(muted: Boolean): Boolean {
-        val webViews = buildList {
-            currentWebView?.let(::add)
-            addAll(popupWebViews.toList())
-        }
-        val results = webViews.map { setWebViewAudioMuted(it, muted) }
-        return results.all { it }
     }
 
     private fun setWebViewAudioMuted(wv: WebView, muted: Boolean): Boolean {
@@ -658,6 +521,7 @@ class BeastAcademyWebViewController(
         DiagnosticTrace.record("controller onResume before ${diagnosticState()}")
         if (isDisposed) return
         isPaused = false
+        speechBridge.setActive(true)
         pauseCompletion.invalidate()
         cancelPendingWebViewPause()
 
@@ -672,10 +536,7 @@ class BeastAcademyWebViewController(
         val wv = currentWebView ?: return
         wv.onResume()
         DiagnosticTrace.record("webview resumed ${diagnosticState()}")
-        popupWebViews.toList().forEach { popup ->
-            runCatching { popup.onResume() }
-        }
-        setAllWebViewAudioMuted(muted = false)
+        setWebViewAudioMuted(wv, false)
     }
 
     fun shutdown() {
@@ -684,8 +545,6 @@ class BeastAcademyWebViewController(
         pauseCompletion.invalidate()
         cancelPendingWebViewPause()
         destroyMainWebView(currentWebView)
-        val popups = popupWebViews.toList()
-        popups.forEach { destroyPopupWebView(it) }
         speechBridge.shutdown()
     }
 }

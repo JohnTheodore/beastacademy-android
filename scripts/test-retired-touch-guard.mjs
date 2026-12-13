@@ -1,17 +1,17 @@
-// Usage: node scripts/test-retired-touch-guard.mjs PRIVATE_AUDIT_DIRECTORY
+// Usage: node scripts/test-retired-touch-guard.mjs PRIVATE_AUDIT_DIRECTORY [VERSION]
 // Uses pinned full vendor bundles privately; never fetches from the live site.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-const root = process.argv[2];
-if (!root) throw new Error('Supply the private v12.119.0 audit directory');
+const [root, version = 'v12.119.0'] = process.argv.slice(2);
+if (!root) throw new Error('Supply a private audit directory');
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const patch = await readFile(new URL('../app/src/main/assets/lesson-input-compat.js', import.meta.url), 'utf8');
-const hashes = {
-  'bundle_core.js': '10f2992e52b4347d5ca699d40ae272a4b7d0a6d5703c6f59666ec8a32abc8ce4',
-  'bundle_vendor.js': '72336f21d30d70e5c9ce2ced6d596f9d060739b2405de688d5e1c74c766cc61d'
-};
+const hashes = JSON.parse(await readFile(new URL('input-test-bundles.json', import.meta.url), 'utf8'))[version];
+const ids = version === 'v12.119.0' ? [54145, 55417] : [44317];
+const main = ids[0];
+if (!Object.hasOwn(hashes ?? {}, 'bundle_core.js')) throw new Error('Unknown bundle version: ' + version);
 const bundles = {};
 for (const [name, hash] of Object.entries(hashes)) {
   bundles[name] = await readFile(path.join(root, name), 'utf8');
@@ -19,7 +19,7 @@ for (const [name, hash] of Object.entries(hashes)) {
 }
 const browser = await chromium.launch({headless: true,
   ...(process.env.CHROMIUM_PATH ? {executablePath: process.env.CHROMIUM_PATH} : {})});
-async function setup(id, enabled, {mutated = false, coreFirst = false, deployment = 'v12.119.0', vendorDeployment = deployment} = {}) {
+async function setup(id, enabled, {mutated = false, coreFirst = false, deployment = version, vendorDeployment = deployment} = {}) {
   const page = await browser.newPage({viewport: {width: 800, height: 600}, hasTouch: true});
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
@@ -42,7 +42,7 @@ async function setup(id, enabled, {mutated = false, coreFirst = false, deploymen
     return route.fulfill({status: 404, body: ''});
   });
   await page.addInitScript(({patch, enabled}) => {
-    // Harness-only access to the real observer for modeled corrupt contact lists.
+    // Harness-only access to observers for modeled corrupt contact lists.
     // No such entry point exists in the patch. These are NOT trusted browser faults.
     window.modelObservers = {};
     const add = window.addEventListener;
@@ -50,8 +50,8 @@ async function setup(id, enabled, {mutated = false, coreFirst = false, deploymen
       if (type.startsWith('touch') && options?.capture) modelObservers[type] = cb;
       return add.call(this, type, cb, options);
     };
+    window.restoreListenerHook = () => { window.addEventListener = add; };
     if (enabled) window.guard = (0, eval)(patch)();
-    window.addEventListener = add;
     (window.webpackChunkba ||= []).push([['beast-test-runtime'], {}, r => window.testRequire = r]);
   }, {patch, enabled});
   await page.goto('https://beastacademy.com/school/classroom/3/1/342/5');
@@ -60,7 +60,8 @@ async function setup(id, enabled, {mutated = false, coreFirst = false, deploymen
   assert.deepEqual(pageErrors, ['globalThis.getDistURL is not a function']);
   await page.evaluate(id => {
     const exported = testRequire(id);
-    const Engine = id === 54145 ? exported : exported.BanvasElement;
+    window.restoreListenerHook();
+    const Engine = id === 55417 ? exported.BanvasElement : exported;
     const canvas = document.querySelector('canvas');
     window.log = {drags: 0, releases: 0, clicks: 0, outside: 0, raw: []};
     const piece = {
@@ -106,7 +107,7 @@ async function setup(id, enabled, {mutated = false, coreFirst = false, deploymen
 }
 try {
   console.log('Browser:', browser.version());
-  for (const id of [54145, 55417]) {
+  for (const id of ids) {
     for (const enabled of [false, true]) {
       const page = await setup(id, enabled, {coreFirst:id === 55417});
       if (enabled) assert.equal((await page.evaluate(() => guard.summary())).engines[id], 'patched');
@@ -232,15 +233,16 @@ try {
     await page.reload();
     assert.equal(await page.evaluate(()=>guard.summary().active),0);
     assert.equal(await page.evaluate(()=>guard.summary().enabled),true);
-    assert.equal(await page.evaluate(()=>guard.summary().engines[54145]),'awaiting-module');
+    assert.equal(await page.evaluate(id=>guard.summary().engines[id],id),'awaiting-module');
     await page.close();
     console.log(`PASS ${id}: original phantom refusal; patched modeled stale contacts/late end/ID reuse; 1,000 seeded owner sequences, trusted drag, genuine multitouch, outside click, reload; noncommitting engine cancellation and per-tool limitation; idle undo`);
   }
-  const unsupported=await setup(54145,true,{mutated:true});
-  assert.equal((await unsupported.evaluate(()=>guard.summary())).engines[54145],'unsupported-signature');
+  const unsupported=await setup(main,true,{mutated:true});
+  assert.equal((await unsupported.evaluate(()=>guard.summary())).engines[main],'unsupported-signature');
+  assert.deepEqual(await unsupported.evaluate(()=>Object.keys(modelObservers)), []);
   await unsupported.close();
-  const changedDeployment=await setup(54145,true,{deployment:'v12.120.0'});
-  assert.equal((await changedDeployment.evaluate(()=>guard.summary())).engines[54145],'unsupported-deployment');
+  const changedDeployment=await setup(main,true,{deployment:'v12.120.0'});
+  assert.equal((await changedDeployment.evaluate(()=>guard.summary())).engines[main],'unsupported-deployment');
   const fallbackCdp=await changedDeployment.context().newCDPSession(changedDeployment);
   await fallbackCdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:10,x:100,y:100}]});
   await fallbackCdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{id:10,x:140,y:100}]});
@@ -249,10 +251,10 @@ try {
   assert.ok(fallback.drags>0);assert.equal(fallback.releases,1);
   assert.equal(fallback.guard.adapted,0);
   await changedDeployment.close();
-  const mixed=await setup(55417,true,{vendorDeployment:'v12.120.0'});
-  assert.equal((await mixed.evaluate(()=>guard.summary())).engines[55417],'unsupported-deployment');
+  const mixed=await setup(ids.at(-1),true,{vendorDeployment:'v12.120.0'});
+  assert.equal((await mixed.evaluate(()=>guard.summary())).engines[ids.at(-1)],'unsupported-deployment');
   await mixed.close();
-  const changedMouse=await setup(54145,true);
+  const changedMouse=await setup(main,true);
   const mouseFallback=await changedMouse.evaluate(()=>{
     const original=engine.banvasMouse.onTouchStart;
     engine.banvasMouse.onTouchStart=function(...args){return original.apply(this,args)};
@@ -261,11 +263,11 @@ try {
     model('touchend',[],[[10,140]]);
     return snapshot();
   });
-  assert.equal(mouseFallback.guard.engines[54145],'unsupported-mouse-signature');
+  assert.equal(mouseFallback.guard.engines[main],'unsupported-mouse-signature');
   assert.ok(mouseFallback.drags>0);assert.equal(mouseFallback.releases,1);
   await changedMouse.close();
-  for (const id of [54145,55417]) {
-    const replacedEngine=await setup(id,true);
+  for (const id of ids) {
+    const replacedEngine=await setup(id,true,{coreFirst:true});
     assert.equal(await replacedEngine.evaluate(patch=>(0,eval)(patch)()===guard,patch),true,
       'Repeated installation must preserve the current document state');
     const replacementFallback=await replacedEngine.evaluate(()=>{
@@ -281,7 +283,7 @@ try {
     assert.equal(replacementFallback.guard.adapted,0);
     await replacedEngine.close();
   }
-  const late=await setup(54145,false);
+  const late=await setup(main,false);
   assert.equal(await late.evaluate(patch=>(0,eval)(patch)().status,patch),'too-late');
   await late.close();
   console.log('PASS: changed signatures, unknown/mixed deployments decline safely; unpatched trusted drag works; late installation declines; both bundle load orders exercised.');

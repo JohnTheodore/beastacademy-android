@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
         receiverRegistered = true
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!controller.handleBack()) finish()
+                if (running && !controller.handleBack()) finish()
             }
         })
         DiagnosticTrace.record("activity created lockTask=${lockTaskMode()}")

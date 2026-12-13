@@ -1,5 +1,5 @@
 // Read-only CDP observations. No Input, Page navigation/reload, listener installation, or recovery.
-import { writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 const [base, output] = process.argv.slice(2);
 if (!base || !output) throw Error('Usage: node capture-webview-state.mjs HTTP_BASE OUTPUT_DIRECTORY');
@@ -8,10 +8,15 @@ const get = async path => {
   if (!response.ok) throw Error(`HTTP ${response.status} for ${path}`);
   return response.json();
 };
-const save = (name, value) => writeFile(join(output, name), JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+const save = async (name, value) => {
+  const path = join(output, name);
+  await writeFile(`${path}.partial`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  await rename(`${path}.partial`, path);
+};
 const pages = await get('/json/list');
 await save('cdp-targets.json', pages);
-try { await save('cdp-version.json', await get('/json/version')); } catch (error) { console.log(String(error)); }
+try { await save('cdp-version.json', await get('/json/version')); }
+catch (error) { console.log(String(error)); process.exitCode = 1; }
 for (const page of pages.filter(page => page.type === 'page' && /^https:\/\/(?:[a-z0-9-]+\.)*beastacademy\.com(?:\/|$)|^https:\/\/inputlab\.invalid(?:\/|$)|^https:\/\/login\.artofproblemsolving\.com(?:\/|$)/i.test(page.url))) {
   const url = new URL(page.webSocketDebuggerUrl);
   const local = new URL(base); url.hostname = local.hostname; url.port = local.port;
@@ -41,7 +46,10 @@ for (const page of pages.filter(page => page.type === 'page' && /^https:\/\/(?:[
         canvasCount:document.querySelectorAll('canvas').length})`,
       returnByValue: true, throwOnSideEffect: true, silent: true, timeout: 2000, disableBreaks: true
     });
+    if (state?.exceptionDetails || !Number.isFinite(state?.result?.value?.timeOrigin)) {
+      throw Error(`Runtime.evaluate did not return page state: ${state?.exceptionDetails?.text ?? state?.result?.description ?? 'missing timeOrigin'}`);
+    }
     await save(`cdp-state-${page.id.replace(/[^a-z0-9_-]/gi,'_')}.json`, state);
-  } catch (error) { console.log(`Target ${page.id}: ${error}`); }
+  } catch (error) { console.log(`Target ${page.id}: ${error}`); process.exitCode = 1; }
   finally { socket.close(); }
 }
