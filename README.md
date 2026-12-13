@@ -1,6 +1,6 @@
 # Beast Academy Android Wrapper
 
-![Version](https://img.shields.io/badge/version-0.7.9-blue.svg)
+![Version](https://img.shields.io/badge/version-0.7.10-blue.svg)
 
 A streamlined Android application that provides a native container for the Beast Academy online learning platform. This project is unofficial, and it's not affiliated with beastacademy.com at all. I built this for my kids.
 
@@ -14,6 +14,14 @@ A streamlined Android application that provides a native container for the Beast
 ## Overview
 
 This project is a WebView-based Android application designed to provide a seamless experience for Beast Academy users on Android devices.
+
+### 0.7.10 Chapter map graphics
+
+The wrapper asks Rive to repaint chapter tiles after scrolling, returning to the
+map or recovering a canvas context. A five-second fallback covers silent pixel
+loss on the visible map. See [tablet validation and limits](docs/releases/v0.7.10.txt).
+
+See the [incident history and code review](docs/reviews/2026-12-13.md) for remaining issues.
 
 ### 0.7.9 Case Cover Ownership
 
@@ -43,7 +51,7 @@ and [release validation](docs/releases/v0.7.8.txt).
 The source now uses an Activity-owned native WebView host, explicit visibility
 state, complete gesture cancellation, and generation guards for late callbacks.
 An unresponsive renderer offers wait/reload; actual renderer exits still recover
-automatically. The tablet's installed 0.7.6 app has not been replaced.
+automatically.
 
 See [input architecture and design precedents](docs/input-architecture.txt) and
 [the October 19 investigation](docs/incidents/2026-10-19-input/findings.txt).
@@ -60,10 +68,10 @@ prepare future wireless ADB investigations without requiring a reload. See the
 
 ### Previous Reliability Improvements:
 *   **Hung-Renderer Detection:** Versions before 0.7.7 automatically recovered; 0.7.7 preserves an unresponsive renderer and offers wait/reload.
-*   **Robust Renderer-Crash Recovery:** Automatically replaces failed WebViews while preserving session state.
+*   **Robust Renderer-Crash Recovery:** Replaces the failed WebView and loads the last recorded eligible URL. Unsaved in-page state may be lost.
 *   **Immediate Screen-off Audio Muting:** Uses the native WebView mute API before pausing page processing, while preserving the lesson on supported WebView providers.
 *   **Improved Full-screen Cleanup:** Centralized handling of custom media views to prevent touch blocking.
-*   **TTS Generation Safety:** Prevents races between Text-to-Speech callbacks and WebView lifecycle.
+*   **TTS Generation Safety:** Checks WebView identity before dispatching speech callbacks. Same-view navigation remains a known gap.
 
 ## Key Features
 

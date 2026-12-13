@@ -175,6 +175,13 @@ class BeastAcademyWebViewController(
         }
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                val script = wv.context.assets.open("chapter-tile-redraw.js")
+                    .bufferedReader().use { it.readText() }
+                WebViewCompat.addDocumentStartJavaScript(wv, script, setOf("https://beastacademy.com"))
+            }.onFailure {
+                DiagnosticTrace.record("chapter tile redraw unavailable: ${it.javaClass.simpleName}")
+            }
             WebViewCompat.addDocumentStartJavaScript(wv, WebViewScripts.speechPolyfill, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(wv, WebViewScripts.audioLifecycle, setOf("*"))
         }

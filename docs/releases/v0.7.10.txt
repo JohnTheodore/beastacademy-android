@@ -1,0 +1,35 @@
+Chapter map rendering, 2026-12-13
+
+Incident record and evidence index: ../incidents/2026-12-13-chapter-tiles/README.md
+
+On a Pixel Tablet running Android 17, debug 0.7.9 (16), Vanadium
+159.0.8154.58.0 and Beast Academy v12.154.0, the user reported missing
+graphics above the Chapter 3 labels. Of 25 regular Rive canvases, 17 were
+fully transparent. All shared a loaded file. The larger 26th canvas had
+pixels. No current context loss was reported. Retained DNS errors concerned
+other requests. The initial cause of the pixel loss remains unknown.
+
+Rive advanced frames while drawOnChanged skipped painting unchanged art.
+Setting _needsRedraw once on Perimeter restored it in the same document.
+The same operation restored the remaining 16. Clearing Perimeter again
+left it blank even after a window resize event. Clearing the 24 tiles after
+the first reproduced the original 17 blanks as the others repainted.
+
+The wrapper registers chapter-tile-redraw.js at document start. It requests
+one paint through the existing loop on visibility, navigation, scroll end,
+context restoration and every five seconds while the map is visible.
+Offscreen tiles may wait for their loop to resume. No pixel reads, canvas
+resets, animation restarts or network retries are part of the patch.
+It depends on the site's class names, React fiber props and Rive's private
+flag. Recheck after site changes. A stalled loop or failed download requires
+a different diagnosis. Long-term recurrence and battery impact are untested.
+
+Validation
+- node --test scripts/test-chapter-tile-redraw.mjs (modeled behavior)
+- ./gradlew --offline assembleDebug testDebugUnitTest
+- Installed debug 0.7.10 (17) in place with adb install -r. Verified installed
+  APK against build. On the new chapter document, clearing the same 24
+  canvases left the same 17 blank, then all 25 had pixels without interaction.
+  Checked horizontal scrolling and background/return. Pending offscreen
+  repaints completed after scrolling back. Original report from user,
+  post-update verification by agent. No confirmation of long-term behavior.

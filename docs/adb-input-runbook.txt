@@ -36,6 +36,10 @@ Output directory/files are private (0700/0600). Inspect capture-state.txt and
 export validation/errors; do not assume a command's exit status means the
 archive is complete. Older installed debug APKs fall back to run-as tar.
 
+On 2026-12-13 the Pixel Tablet was updated to debug 0.7.10 (17) with working ZIP
+export and an existing inspection endpoint. Check the current capture first.
+Leave an already enabled endpoint in its original state.
+
 New builds retain a bounded private trace even with debugging disabled. A
 read-only content provider exports a ZIP to shell/system callers holding
 android.permission.DUMP:

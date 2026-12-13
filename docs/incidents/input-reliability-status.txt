@@ -1,6 +1,6 @@
 Recurring frozen input — UNRESOLVED
 ==================================
-Updated 2026-11-27. User reports at least three incidents and two or three
+Updated 2026-12-13. User reports at least three incidents and two or three
 attempted fixes that have not eliminated recurrence. Do not relabel this solved
 because one fixture passes or dragging resumes after a workaround.
 
@@ -58,11 +58,18 @@ Known evidence and fix attempts
   export and no-reload inspection controls are implemented locally. Signed,
   non-debuggable emulator tests verify export/inspection without document
   replacement; a separate ordinary app UID is denied both operations. The
-  capture tool also preserves the installed APK and checksums. Version 0.7.7 (14) contains these changes; they
-  are not active on the physical tablet until an authorized APK update.
+  capture tool also preserves the installed APK and checksums. Version 0.7.7 (14) introduced these changes.
+- December 13 image investigation found the Pixel Tablet running debug
+  0.7.9 (16), Android 17, Vanadium 159.0.8154.58.0. Private ZIP export and
+  existing WebView inspection both worked. No touch failure was investigated
+  and the input fixes remain unvalidated. The site served v12.154.0, outside
+  the v12.119.0 compatibility qualification.
+  The subsequent in-place debug update to 0.7.10 (17) adds chapter tile
+  repainting only. ZIP export and inspection were verified again. See
+  ../releases/v0.7.10.txt for the separate rendering investigation.
 
-Current preserved incident
---------------------------
+October 19 input incident
+-------------------------
 Physical tablet package: com.example.beast_academy_apk, 0.7.6 (13).
 Original captured PID: 20242; DOM timeOrigin: 1792413558562.2;
 CDP page ID: C24873FD1AF82712BE23B8A111A1475A.
