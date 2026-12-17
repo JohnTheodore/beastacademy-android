@@ -39,6 +39,7 @@ class InputLifecycleInstrumentedTest {
         val scenario = ActivityScenario.launch<InputLabActivity>(intent)
         awaitProbe(scenario)
         awaitInputHost(scenario)
+        scenario.awaitPresented { it.webView }
         scenario.onActivity {
             val location = IntArray(2)
             it.webView.getLocationOnScreen(location)

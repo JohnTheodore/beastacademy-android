@@ -66,16 +66,7 @@ class DiagnosticExportInstrumentedTest {
                 }
                 if (!ready) SystemClock.sleep(25)
             }
-            // A laid-out native view can precede the new document's compositor
-            // surface. Wait for that surface and focus before testing DOM export.
-            val painted = CountDownLatch(1)
-            scenario.onActivity {
-                browser(it).requestFocus()
-                browser(it).postVisualStateCallback(1, object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) { painted.countDown() }
-                })
-            }
-            check(painted.await(5, TimeUnit.SECONDS)) { "Fixture was not presented" }
+            scenario.awaitPresented { browser(it) }
             val focusDeadline = SystemClock.uptimeMillis() + 5000
             while (evaluate("document.hasFocus()") != "true") {
                 check(SystemClock.uptimeMillis() < focusDeadline) { "Fixture document did not gain focus" }
@@ -135,4 +126,17 @@ class DiagnosticExportInstrumentedTest {
             assertEquals(origin, evaluate("performance.timeOrigin"))
         }
     }
+}
+
+// A visible Android view can precede its first WebView frame.
+internal fun <A : android.app.Activity> ActivityScenario<A>.awaitPresented(browser: (A) -> WebView) {
+    val painted = CountDownLatch(1)
+    onActivity {
+        val view = browser(it)
+        view.requestFocus()
+        view.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) { painted.countDown() }
+        })
+    }
+    check(painted.await(5, TimeUnit.SECONDS)) { "Fixture was not presented" }
 }
