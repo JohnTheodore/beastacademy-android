@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 /** Exercises production registration, with every fixture request served locally. */
 @RunWith(AndroidJUnit4::class)
-class LessonInputCompatibilityInstrumentedTest {
+class DocumentScriptsInstrumentedTest {
     private fun browser(activity: MainActivity): WebView =
         ((activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0) as BrowserChrome)
             .browserHost.getChildAt(0) as WebView
@@ -34,26 +34,23 @@ class LessonInputCompatibilityInstrumentedTest {
     private fun awaitDocument(scenario: ActivityScenario<MainActivity>, previous: String? = null): String {
         val deadline = SystemClock.uptimeMillis() + 15000
         while (SystemClock.uptimeMillis() < deadline) {
-            if (evaluate(scenario, "window.fixtureReady===true") == "true") {
-                val identity = evaluate(scenario, "performance.timeOrigin")
-                if (identity != previous) return identity
-            }
+            // Separate reads can see readiness in the old document and identity in its replacement.
+            val identity = evaluate(scenario, "window.fixtureReady === true ? performance.timeOrigin : null")
+            if (identity.toDoubleOrNull() != null && identity != previous) return identity
             SystemClock.sleep(25)
         }
         error("Fixture document did not become ready")
     }
 
-    @Test fun productionBootstrapReappliesBeforeSiteScriptsOnReloadAndNavigation() {
+    @Test fun tracingSurvivesReloadsWithoutPatchingTheSite() {
         check(InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".inputlab"))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity {
                 browser(it).webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse {
                         val html = """<!doctype html><script>
-                          window.beforeSite = !!window.__beastInputCompat;
-                          window.initialStatus = window.__beastInputCompat?.summary();
-                          const modules = {};
-                          for (const chunk of window.webpackChunkba || []) chunk[2]({m: modules});
+                          window.beforeSite = !!window.__beastInputTraceInstalled;
+                          window.hasAdapter = !!window.__beastInputCompat || !!window.webpackChunkba;
                           window.fixtureReady = true;
                         </script>""".trimIndent()
                         return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html.toByteArray()))
@@ -63,8 +60,7 @@ class LessonInputCompatibilityInstrumentedTest {
             }
             var identity = awaitDocument(scenario)
             assertEquals("true", evaluate(scenario, "window.beforeSite"))
-            assertEquals("1", evaluate(scenario, "window.initialStatus.version"))
-            assertEquals("\"awaiting-module\"", evaluate(scenario, "window.__beastInputCompat.summary().engines[54145]"))
+            assertEquals("false", evaluate(scenario, "window.hasAdapter"))
             // A persistent registration must execute in each new document, without
             // adding another registration from onPageFinished or relying on timing.
             repeat(100) {
@@ -72,16 +68,15 @@ class LessonInputCompatibilityInstrumentedTest {
                 scenario.onActivity { activity -> browser(activity).reload() }
                 identity = awaitDocument(scenario, previous)
                 assertEquals("true", evaluate(scenario, "window.beforeSite"))
-                assertEquals("0", evaluate(scenario, "window.initialStatus.active"))
-                assertEquals("0", evaluate(scenario, "window.initialStatus.adapted"))
+                assertEquals("false", evaluate(scenario, "window.hasAdapter"))
             }
             evaluate(scenario, "history.pushState({},'', '/__inputlab/route')")
             assertEquals(identity, evaluate(scenario, "performance.timeOrigin"))
-            assertEquals("1", evaluate(scenario, "window.__beastInputCompat.summary().version"))
-            scenario.onActivity { browser(it).loadUrl("https://example.invalid/unsupported") }
+            assertEquals("true", evaluate(scenario, "window.__beastInputTraceInstalled"))
+            scenario.onActivity { browser(it).loadUrl("https://sso.beastacademy.com/unsupported") }
             awaitDocument(scenario, identity)
             assertEquals("false", evaluate(scenario, "window.beforeSite"))
-            assertEquals("\"undefined\"", evaluate(scenario, "typeof window.__beastInputCompat"))
+            assertEquals("\"undefined\"", evaluate(scenario, "typeof window.BeastSpeech"))
             val unsupported = evaluate(scenario, "performance.timeOrigin")
             scenario.onActivity { browser(it).loadUrl("https://beastacademy.com/__inputlab/return") }
             awaitDocument(scenario, unsupported)

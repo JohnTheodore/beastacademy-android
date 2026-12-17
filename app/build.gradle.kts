@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.beast_academy_apk"
         minSdk = 24
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.7.11"
+        versionCode = 20
+        versionName = "0.7.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

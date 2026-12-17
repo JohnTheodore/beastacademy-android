@@ -147,7 +147,9 @@ internal open class BeastAcademyWebView(context: Context, private val repairCanc
             DiagnosticTrace.record("webview-$traceId DOM diagnostics unavailable")
             return
         }
-        val origins = setOf("https://beastacademy.com", "https://*.beastacademy.com", "https://inputlab.invalid")
+        val origins = if (BuildConfig.APPLICATION_ID.endsWith(".inputlab")) {
+            setOf("https://beastacademy.com", "https://inputlab.invalid")
+        } else setOf("https://beastacademy.com")
         WebViewCompat.addWebMessageListener(this, "BeastInputTrace", origins) { _, message, origin, mainFrame, _ ->
             val payload = message.data
             DiagnosticTrace.record("dom webview=$traceId origin=$origin main=$mainFrame ${payload?.take(3072)}")

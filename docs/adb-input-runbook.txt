@@ -40,9 +40,11 @@ if the capture exits unsuccessfully after the app exits or changes PID.
 Older installed debug APKs fall back to run-as tar. CDP is optional. Failed
 evaluations are recorded in cdp-capture.txt without publishing a page state.
 
-On 2026-12-13 the Pixel Tablet was updated to debug 0.7.10 (17) with working ZIP
-export and an existing inspection endpoint. Check the current capture first.
-Leave an already enabled endpoint in its original state.
+On 2026-12-17 the Pixel Tablet was updated to release 0.7.12 (19). Private
+ZIP export and shell-controlled inspection worked. Debugging was turned back
+off. Leave an already enabled endpoint in its original state. If Campus is
+blank, check for disabled navigation, a 403 on /api/user/current and aborted
+SSO redirects. Record only redirect hosts, never session parameters.
 
 New builds retain a bounded private trace even with debugging disabled. A
 read-only content provider exports a ZIP to shell/system callers holding
@@ -113,20 +115,19 @@ An engine left dragging after touchcancel is different evidence from contacts
 reappearing in trusted DOM TouchLists without a native cancel. See
 frontend-touch-audit.txt and touch-reliability-plan.txt for scope and test limits.
 
-Version 0.7.11 uses a non-debuggable release APK. The latest observed tablet
-build was debug 0.7.10. Verify which one is installed before enabling inspection.
-Check the trace metadata for peakPendingBytes, maxWriterDelayMs and droppedRecords.
-The adapter now recognizes v12.154.0 main module 44317 alongside the previous
-v12.119.0 pair. Check the live engine status in a lesson. An awaiting-module
-entry on the chapter map does not establish whether a lesson was patched.
+Check the installed package and version before enabling inspection. Release
+builds from 0.7.11 onward default to debugging off. Check peakPendingBytes,
+maxWriterDelayMs and droppedRecords. A late move with idle native input can
+schedule a diagnostic check. Clean terminal events re-arm snapshots.
 
-Version 0.7.8 introduced a guarded input compatibility module on each matching new
-page. Capture input-compat trace records and __beastInputCompatStatus alongside
-raw DOM contacts. Record whether each engine patched, declined its deployment or
-signature, or lacked document-start support. The read-only CDP capture includes
-this status. A reload reinstalls the patch but destroys the preserved document;
-do not reload to investigate an unsupported or frozen session. Engine cleanup
-is not proof that every lesson view cleared its own transient state.
+From 0.7.13 onward, the APK contains no Webpack input adapter. An absent
+__beastInputCompatStatus is expected. Capture the deployed script versions
+and compare the raw trusted touch events with the native trace. DOM tracing
+in production is limited to the exact Beast Academy HTTPS origin. The app
+records blocked automatic navigation hosts without sign-in parameters.
+On 0.7.8 through 0.7.12, capture input-compat records and adapter status in
+a lesson. An awaiting-module entry on the map does not establish whether a
+lesson was patched. Unknown deployments use the site's own input handlers.
 
 Version 0.7.9 cover state: a covered session shows a black, touch-consuming
 overlay at brightness 0 and ignores lesson input until it opens. Trace records

@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionVisibilityTest {
+    @Test fun coverAndScreenOffRemainDistinctFromAnOrdinaryPause() {
+        val session = SessionVisibility()
+        assertEquals(SessionMode.PAUSED, session.mode(false))
+        session.resume()
+        assertEquals(SessionMode.RUNNING, session.mode(false))
+        assertEquals(SessionMode.COVERED, session.mode(true))
+        session.pause()
+        session.screenOff()
+        assertEquals(SessionMode.SCREEN_OFF, session.mode(false))
+        session.screenOn()
+        session.resume()
+        assertEquals(SessionMode.COVERED, session.mode(true))
+        session.destroy()
+        assertEquals(SessionMode.CLOSED, session.mode(true))
+    }
+
     @Test fun screenOnCannotResumeBackgroundActivity() {
         val session = SessionVisibility()
         session.resume()

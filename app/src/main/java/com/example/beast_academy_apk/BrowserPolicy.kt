@@ -35,7 +35,6 @@ internal fun WebView.configureBrowser() {
         }.onFailure { DiagnosticTrace.record("$name unavailable: ${it.javaClass.simpleName}") }
     }
     fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
-    install("lesson input") { "(${asset("lesson-input-compat.js")})();" }
     install("chapter tiles") { asset("chapter-tile-redraw.js") }
     install("audio") { WebViewScripts.audioLifecycle }
 }

@@ -1,5 +1,7 @@
 Lesson input compatibility — 0.7.8 implementation and limits
 ==========================================================
+As of 0.7.13 this patch exists only in scripts/fixtures/ for historical tests.
+
 2026-10-19. This document supersedes the earlier debug-only retired-contact
 prototype. Full-plan completion and permanent prevention remain unproved.
 

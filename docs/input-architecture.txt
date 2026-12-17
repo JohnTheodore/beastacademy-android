@@ -1,6 +1,6 @@
 Touch input and browser-session architecture
 ===========================================
-2026-10-19 — local refactor; not installed on the child's tablet
+Updated 2026-12-17 for 0.7.13. Earlier investigation notes follow.
 
 Decision
 --------
@@ -33,8 +33,9 @@ natural failure. See incidents/2026-10-19-input/findings.txt.
 
 Production changes made locally
 -------------------------------
-MainActivity owns creation, lifecycle, screen receiver, file-picker registration,
-and final shutdown. BrowserChrome owns only native widgets. SessionVisibility
+MainActivity owns lifecycle, screen broadcasts and final shutdown.
+It applies one mode from SessionVisibility for each transition.
+BrowserChrome owns the native widgets. SessionVisibility
 holds the resumed/screen/destroyed reasons for suspension; a screen-on broadcast
 cannot resume a background Activity. CoverGuard (0.7.9) is the sole owner of the
 case cover: sensors, close/open decisions, tap unlock and the covered flag. The
@@ -49,12 +50,11 @@ DOWN; forwarding those tails could introduce moved contacts without a press.
 UP/CANCEL release ancestor interception and recycle the retained MotionEvent.
 Ordinary finger IDs, multitouch, coordinates, and timestamps are preserved.
 
-BeastAcademyWebViewController owns the browser generation. Page, progress,
-full-screen, popup, file-picker, and responsiveness callbacks must belong to
-its current generation. A late renderer-exit callback from a replaced view is
-ignored instead of tearing down the new view's speech/picker/full-screen state.
-File selection is completed once, and a result from an outstanding old chooser
-cannot be delivered into a newer chooser. PauseCompletion arbitrates cleanup
+The controller creates a browser only while running. Each WebView client
+captures its owner and checks identity against the current browser before
+changing session state. Teardown clears ownership before removing the view.
+Only one temporary new-window target can await a URL. Uploads are disabled.
+PauseCompletion arbitrates the cleanup
 callback versus timeout, resume, replacement, and shutdown so delayed callbacks
 cannot pause the replacement or complete the same pause twice.
 
@@ -186,13 +186,14 @@ permission policies warrant a separate compatibility-tested review.
 The Pixel Tablet's installed app and live session remain untouched. Before an
 update can be called validated, run the isolated lab and lesson smoke checks
 on its current Vanadium version with the user's authorization, then compare
-the candidate against normal controls, login, audio, file picker, full-screen,
+the candidate against normal controls, login, audio, full-screen,
 and background/cover behavior. Do not run lock/screen-off experiments or replace
 the child's APK merely to get a passing test. A build or emulator pass alone is
 not evidence that the provider's natural failure has been fixed.
 
-0.7.8 compatibility boundary
----------------------------
+Historical 0.7.8 compatibility boundary
+--------------------------------------
+From 0.7.13 the adapter is only a test fixture in scripts/fixtures/.
 LessonInputCompatibility registers main/assets/lesson-input-compat.js before the
 first navigation of every main WebView. DOCUMENT_START_SCRIPT reexecutes on each
 new document, including reloads, independently of page-finished callbacks. The

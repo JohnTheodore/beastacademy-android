@@ -1,0 +1,68 @@
+Beast Academy Android 0.7.13 (20)
+=================================
+This release follows the local 0.7.12 (19) sign-in builds. The last public
+release was 0.7.11 (18). The non-debuggable release uses the same package
+and signing certificate for in-place updates. WebView inspection defaults
+to off.
+
+Sign-in
+-------
+On 0.7.11 the site disabled Home after /api/user/current returned 403.
+Both automatic and direct sign-in reached the AoPS login service. The app
+blocked a redirect to sso.beastacademy.com. Permitting that host exposed a
+second redirect to sso.aopsacademy.org. Both exact HTTPS hosts can now open
+in the app. They receive neither the speech bridge nor the input tracer.
+Only committed school and classroom URLs on beastacademy.com can become
+recovery targets. Blocked automatic navigation records the destination host
+without the URL path, query or fragment.
+
+The tablet resumed an authenticated session on the local 0.7.12 build.
+An earlier redirect may already have restored the session. No password was
+entered and the full sign-in chain after submission remains unverified.
+
+Scope and tradeoffs
+-------------------
+The browser starts when the activity is resumed, the screen is interactive
+and the cover is open. Session changes share one mode. Each browser client
+checks the identity of its owning WebView before changing session state.
+A renderer exit while suspended defers replacement. Initial launch no longer
+uses up a crash recovery attempt. An explicit reload resets the limiter.
+Fullscreen playback, narration, chapter artwork repair, native touch
+cancellation and diagnostic export remain.
+
+The app handles one pending new-window link at a time. The inspected
+v12.155.0 core bundle used new-window links and showed no direct file input.
+The Android file chooser was removed. Pages that require file uploads will
+need another browser. The audit did not cover every lazy-loaded page.
+
+The v12.119.0 and v12.154.0 Webpack adapter declined the observed v12.155.0
+deployment. The adapter now runs only in historical tests. Older deployments
+also use the site's own handlers. No patch is applied to lesson touch events.
+The recurring frozen-input incident remains open.
+
+Size
+----
+Counting nonblank lines outside comment-only lines in production Kotlin
+and JavaScript gives 1,508 lines, down from 1,989 in local 0.7.12 and 1,988
+in the previous main commit. The controller went from 573 to 329 physical
+lines. Moving the old adapter to scripts/fixtures removes it from both APKs
+while preserving the pinned regression suite.
+
+Validation and limits
+---------------------
+scripts/check.sh passed with 25 JVM tests, seven Node tests, five capture
+tests, desktop Chromium 158 gesture and pinned adapter checks, debug and
+release builds, instrumentation compilation and the isolated package check.
+Lint reported zero errors and 26 debug and 20 release warnings.
+
+On a read-only Android 35 tablet emulator with Google WebView 147.0.7727.138,
+20 debug lab tests passed. Five tests passed again in the signed release
+lab. These covered renderer replacement, pause/resume, late callbacks,
+fullscreen dismissal, private export and 100 reloads without a Webpack hook.
+The first debug run exposed a test race across reloads. The test now reads
+readiness and document identity together.
+
+The signed-out release lab reached the Student Sign In form automatically.
+No credentials were submitted. The login-button result, signed-in lessons,
+physical cover behavior and Vanadium input reliability remain unverified on
+this version. The physical tablet stayed on 0.7.12.

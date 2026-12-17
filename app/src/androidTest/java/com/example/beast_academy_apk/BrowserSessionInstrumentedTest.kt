@@ -68,6 +68,28 @@ class BrowserSessionInstrumentedTest {
         }
     }
 
+    @Test fun pausingClosesFullscreenOnceAndRetainsTheDocument() {
+        check(InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".inputlab"))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val original = loadFixture(scenario)
+            lateinit var video: View
+            var hidden = 0
+            scenario.onActivity {
+                video = View(it)
+                checkNotNull(browser(it).webChromeClient).onShowCustomView(video) { hidden++ }
+                assertNotNull(video.parent)
+            }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.onActivity {
+                assertNull(video.parent)
+                checkNotNull(browser(it).webChromeClient).onHideCustomView()
+                assertEquals(1, hidden)
+            }
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            assertEquals(original, evaluate(scenario, "performance.timeOrigin"))
+        }
+    }
+
     @Test fun activityPauseResumeAndLateCallbacksPreserveCurrentSession() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".inputlab")) { "Never launch or instrument the child's app" }

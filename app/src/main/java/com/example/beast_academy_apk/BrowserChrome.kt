@@ -89,12 +89,12 @@ internal class BrowserChrome(
     fun setRecoveryState(state: BeastAcademyWebViewController.RecoveryState) {
         recoveryState = state
         recovery.visibility = if (state == BeastAcademyWebViewController.RecoveryState.Healthy) GONE else VISIBLE
-        spinner.visibility = if (state is BeastAcademyWebViewController.RecoveryState.Failed) GONE else VISIBLE
+        spinner.visibility = if (state == BeastAcademyWebViewController.RecoveryState.Failed) GONE else VISIBLE
         recoveryText.text = when (state) {
             BeastAcademyWebViewController.RecoveryState.Healthy -> ""
             BeastAcademyWebViewController.RecoveryState.HungWaiting -> context.getString(R.string.renderer_waiting)
             BeastAcademyWebViewController.RecoveryState.Recovering -> context.getString(R.string.recovering)
-            is BeastAcademyWebViewController.RecoveryState.Failed -> state.message
+            BeastAcademyWebViewController.RecoveryState.Failed -> context.getString(R.string.renderer_failed)
         }
         updateProgress()
     }

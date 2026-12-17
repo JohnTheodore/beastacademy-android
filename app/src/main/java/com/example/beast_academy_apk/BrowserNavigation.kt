@@ -31,7 +31,8 @@ internal class BrowserNavigation {
     companion object {
         // Sign-in redirects cross origins. The login page gets no native bridge or recovery privileges.
         fun openInApp(url: String?) = when (httpsHost(url)) {
-            "beastacademy.com", "login.artofproblemsolving.com" -> true
+            "beastacademy.com", "login.artofproblemsolving.com",
+            "sso.beastacademy.com", "sso.aopsacademy.org" -> true
             else -> false
         }
 

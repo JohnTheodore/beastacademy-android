@@ -7,7 +7,7 @@ import path from 'node:path';
 const [root, version = 'v12.119.0'] = process.argv.slice(2);
 if (!root) throw new Error('Supply a private audit directory');
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const patch = await readFile(new URL('../app/src/main/assets/lesson-input-compat.js', import.meta.url), 'utf8');
+const patch = await readFile(new URL('./fixtures/lesson-input-compat.js', import.meta.url), 'utf8');
 const hashes = JSON.parse(await readFile(new URL('input-test-bundles.json', import.meta.url), 'utf8'))[version];
 const ids = version === 'v12.119.0' ? [54145, 55417] : [44317];
 const main = ids[0];

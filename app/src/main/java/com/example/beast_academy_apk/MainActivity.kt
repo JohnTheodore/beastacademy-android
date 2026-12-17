@@ -13,7 +13,6 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 
 /** Activity owns one browser session. Updating chrome never reparents the WebView. */
@@ -22,28 +21,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var chrome: BrowserChrome
     private lateinit var cover: CoverGuard
     private lateinit var visibility: SessionVisibility
-    private var receiverRegistered = false
     private var originalBrightness = -1f
-    private val running get() = visibility.canRun && !cover.covered
-
-    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (::controller.isInitialized) controller.onFilePickerResult(uris.toTypedArray())
-    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val wasRunning = running
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    visibility.screenOff()
-                    cover.setActive(false)
-                    controller.onScreenOff()
-                }
-                Intent.ACTION_SCREEN_ON -> {
-                    visibility.screenOn()
-                    syncSession(wasRunning)
-                }
+                Intent.ACTION_SCREEN_OFF -> visibility.screenOff()
+                Intent.ACTION_SCREEN_ON -> visibility.screenOn()
+                else -> return
             }
+            syncSession()
             DiagnosticTrace.record("screen action=${intent?.action} visibility=$visibility covered=${cover.covered} ${controller.diagnosticState()}")
         }
     }
@@ -58,39 +45,27 @@ class MainActivity : ComponentActivity() {
         visibility = SessionVisibility(screenInteractive)
         chrome = BrowserChrome(
             this,
-            onReload = { controller.requestRecovery(RecoveryReason.MANUAL_RELOAD) },
+            onReload = { controller.reload() },
             onCoverTap = { cover.onTap(it) },
         )
-        val speech = AndroidSpeechSynthesis(this) { chrome.showTtsWarning() }
-        controller = BeastAcademyWebViewController(
-            activity = this,
-            speechBridge = speech,
-            onProgressChanged = chrome::setProgress,
-            onRecoveryStateChanged = chrome::setRecoveryState
-        )
-        controller.filePickerLauncher = filePicker
+        controller = BeastAcademyWebViewController(this, chrome)
         cover = CoverGuard(getSystemService(SensorManager::class.java)) { covered, reason ->
             DiagnosticTrace.record("cover covered=$covered reason=$reason visibility=$visibility ${controller.diagnosticState()}")
             // End the complete browser gesture before the native overlay can take input.
-            if (covered) controller.onCoverClosed()
+            syncSession()
             chrome.setCovered(covered)
             window.attributes = window.attributes.apply {
                 screenBrightness = if (covered) 0f else originalBrightness
             }
-            if (running) controller.onResume()
         }
         setContentView(chrome)
-        controller.attachHost(chrome.browserHost)
-        // Creation can happen while the screen is off; do not leave newly created audio active.
-        if (screenInteractive) controller.onPause() else controller.onScreenOff()
         ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
-        receiverRegistered = true
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (running && !controller.handleBack()) finish()
+                if (!controller.handleBack()) finish()
             }
         })
         DiagnosticTrace.record("activity created lockTask=${lockTaskMode()}")
@@ -98,30 +73,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val wasRunning = running
         visibility.resume()
-        syncSession(wasRunning)
+        syncSession()
     }
 
-    /** Sensors listen whenever visible; only an uncovered visible session runs the lesson. */
-    private fun syncSession(wasRunning: Boolean) {
+    private fun syncSession() {
         cover.setActive(visibility.canRun)
-        if (!wasRunning && running) controller.onResume()
+        controller.setMode(visibility.mode(cover.covered))
     }
 
     override fun onPause() {
         visibility.pause()
-        cover.setActive(false)
-        controller.onPause()
+        syncSession()
         super.onPause()
     }
 
     override fun onDestroy() {
         visibility.destroy()
-        cover.setActive(false)
-        if (receiverRegistered) unregisterReceiver(screenReceiver)
+        syncSession()
+        unregisterReceiver(screenReceiver)
         chrome.dispose()
-        controller.shutdown()
         window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
         super.onDestroy()
     }

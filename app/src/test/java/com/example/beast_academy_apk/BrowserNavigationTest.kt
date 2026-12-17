@@ -28,6 +28,22 @@ class BrowserNavigationTest {
         assertEquals("$school/classroom/3/3", nav.restartUrl)
     }
 
+    @Test fun studentSsoOnlyAllowsTheExactHttpsOriginForNavigation() {
+        for (host in listOf("sso.beastacademy.com", "sso.aopsacademy.org")) {
+            val sso = "https://$host"
+            val url = "$sso/sso/set-session"
+            assertTrue(BrowserNavigation.openInApp(url))
+            assertFalse(BrowserNavigation.trusted(url))
+            for (other in listOf("http://$host", "$sso:8443/", "$sso.example.org/",
+                "https://other.beastacademy.com", "https://user@$host")) {
+                assertFalse(other, BrowserNavigation.openInApp(other))
+            }
+            val nav = BrowserNavigation()
+            nav.committed("$sso/school")
+            assertEquals(school, nav.restartUrl)
+        }
+    }
+
     @Test fun onlyCommittedSchoolHistoryReplacesLastGoodLesson() {
         val nav = BrowserNavigation()
         nav.started()

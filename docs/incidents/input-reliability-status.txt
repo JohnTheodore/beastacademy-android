@@ -1,6 +1,6 @@
 Recurring frozen input — UNRESOLVED
 ==================================
-Updated 2026-12-13. User reports at least three incidents and two or three
+Updated 2026-12-17. User reports at least three incidents and two or three
 attempted fixes that have not eliminated recurrence. Do not relabel this solved
 because one fixture passes or dragging resumes after a workaround.
 
@@ -75,6 +75,25 @@ Known evidence and fix attempts
   incident was captured. The tablet was left on 0.7.10. See
   ../input-qualification-v12.154.0.txt and ../releases/v0.7.11.txt.
   This does not establish prevention on the affected Vanadium provider.
+
+- December 17 sign-in failure on Pixel Tablet, Android 17, release 0.7.11
+  (18), Vanadium 159.0.8154.107.0, site v12.155.0. Home taps reached
+  WebView ACTION_UP and trusted touchend with no remaining contacts. The
+  page disabled Home after /api/user/current returned 403. The login redirect
+  aborted at sso.beastacademy.com. Allowing that host exposed the next
+  blocked redirect to sso.aopsacademy.org. Separate from frozen puzzle input.
+  Installed release 0.7.12 (19) in place with both hosts allowed for
+  navigation only. The same version number was used for the intermediate
+  one-host build. The final app rendered Campus with Home enabled and
+  reached a classroom with authenticated=true. No credentials entered.
+  The final launch did not capture a full SSO chain. A previous attempt
+  may already have restored the session. Fresh login, Login submission
+  and user confirmation remain unverified.
+  Private capture directory 2026-12-17-login in the incident archive.
+- Version 0.7.13 (20) retains the sign-in hosts, native cancellation and
+  private diagnostics. The v12.119.0 and v12.154.0 adapter now runs only
+  in historical browser tests. It had declined the observed v12.155.0 site.
+  No 0.7.13 tablet deployment or user validation. See ../releases/v0.7.13.txt.
 
 October 19 input incident
 -------------------------

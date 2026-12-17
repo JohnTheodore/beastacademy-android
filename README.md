@@ -1,6 +1,6 @@
 # Beast Academy Android Wrapper
 
-![Version](https://img.shields.io/badge/version-0.7.11-blue.svg)
+![Version](https://img.shields.io/badge/version-0.7.13-blue.svg)
 
 A streamlined Android application that provides a native container for the Beast Academy online learning platform. This project is unofficial, and it's not affiliated with beastacademy.com at all. I built this for my kids.
 
@@ -11,23 +11,24 @@ A streamlined Android application that provides a native container for the Beast
 | :---: | :---: |
 | ![Launcher Icon](app/src/main/res/drawable/logo.png) | ![Splash Logo](app/src/main/res/drawable/splash.png) |
 
-## Version 0.7.11
+## Version 0.7.13
 
 The [release APK](https://github.com/JohnTheodore/beastacademy-android/releases/latest)
-keeps the existing application ID and signing certificate. It runs with WebView
-debugging disabled. The separate debug app uses the package suffix
-`.inputlab` and contains the test fixtures.
+accepts sign-in redirects through `sso.beastacademy.com` and `sso.aopsacademy.org`.
+Only the main Beast Academy origin gets the lesson scripts and speech bridge.
+The release keeps the application ID and signing certificate used for previous
+updates. WebView debugging defaults to off.
 
-This version handles case closure in steady light, cancels pending narration
-when the session pauses, and limits native speech to the main Beast Academy
-document. The browser remembers committed classroom URLs for renderer recovery.
-Unsaved activity within a page can still be lost.
+The app starts the browser when the activity is visible and the case is open.
+It supports fullscreen video and one pending new-window link. It no longer
+opens Android's file picker for uploads. Renderer recovery restores a committed
+classroom URL. Unsaved page state can still be lost.
 
-Chapter graphics repaint on the visible map. The input adapter recognizes pinned
-v12.119.0 engines and the main v12.154.0 engine. Recurring frozen drag remains
-[open](https://github.com/JohnTheodore/beastacademy-android/issues/1).
-See [release validation](docs/releases/v0.7.11.txt) and the
-[incident history and review](docs/reviews/2026-12-13.md).
+The release uses Beast Academy's own lesson input handlers. The adapter for
+two older website versions lives in the browser tests only. Native cancellation,
+touch diagnostics and chapter tile repainting remain in the app.
+Recurring frozen drag remains [open](https://github.com/JohnTheodore/beastacademy-android/issues/1).
+See [release validation](docs/releases/v0.7.13.txt).
 
 ## Build and test
 
