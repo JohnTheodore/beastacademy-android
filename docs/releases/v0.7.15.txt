@@ -1,0 +1,38 @@
+Beast Academy Android 0.7.15 (22)
+=================================
+This maintenance release updates build, runtime and test dependencies.
+It keeps Android 7.0 (API 24) as the minimum and API 37 as the target.
+The SDK used for compilation is 37.2. No lesson scripts, navigation
+rules, WebView provider or input behavior were changed in app source.
+
+Dependency review
+-----------------
+- Gradle 9.9.4 with distribution checksum, Android Gradle plugin 9.5.3,
+  Kotlin Compose plugin 2.5.0, Temurin 25 and Android Build Tools 37.0.0.
+- AndroidX Core KTX 1.20.0, Lifecycle Runtime KTX 2.11.1, WebKit 1.18.0
+  and Compose BOM 2026.12.00. Compose runtime and layout use the BOM.
+- Activity and Activity Compose 1.13.0, Material 1.14.0, JUnit 4.13.2,
+  AndroidX Test JUnit 1.3.0, Espresso Core 3.7.0 and Foojay 1.0.0 were
+  already current stable releases for those artifacts.
+- Playwright and Playwright Core 1.66.0, Node 26 for hosted tests and
+  updated checkout, Java, Node and Android setup actions.
+- The historical website fixtures intentionally keep their pinned hashes.
+  The app downloads current lessons directly from Beast Academy.
+
+Validation and limits
+---------------------
+Host validation passed with 25 JVM tests, eight Node tests, five diagnostic
+capture checks, Chromium 160 gesture and historical adapter checks, debug
+and release lint, both builds and instrumentation compilation. The Gradle
+distribution and wrapper were checked against their published SHA-256
+digests. The new AndroidX WebKit artifact is the Android integration library.
+Android still supplies the browser engine.
+
+On a new emulator, dismiss Android's first-run fullscreen confirmation
+before running input tests. The system dialog can take focus after the
+activity has already resumed. Check the GitHub release for device results.
+
+The release keeps the application ID and signing certificate from 0.7.14.
+There was no update to the physical tablet. Signed-in lessons, battery
+usage and long-term input reliability on Vanadium remain unverified.
+The recurring frozen-input issue remains open.

@@ -5,14 +5,15 @@ plugins {
 
 android {
     namespace = "com.example.beast_academy_apk"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.example.beast_academy_apk"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.7.14"
+        versionCode = 22
+        versionName = "0.7.15"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
