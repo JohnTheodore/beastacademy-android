@@ -1,0 +1,23 @@
+Beast Academy Android 0.7.14 (21)
+=================================
+The site served v12.155.0 with a Howler audio context and no global
+Howler.pause method. Calling the missing method threw an exception before
+the app could suspend Web Audio. The app now checks the context directly
+and suspends it when running. Native muting, media element cleanup and
+the existing touch and mouse resume handlers remain in place.
+
+Validation and limits
+---------------------
+The new browser regression failed against the previous code. It uses a
+real Chromium AudioContext, repeats the pause and checks both touch and
+mouse recovery. A separate local test with the site's v12.155.0 Howler
+code completed three suspend and touch-resume cycles.
+
+Host checks covered JVM tests, Chromium and diagnostic capture tests,
+debug and release builds, instrumentation compilation and lint. The
+release APK retains the application ID and signing certificate from
+0.7.13. WebView debugging defaults to off.
+
+No tablet installation or Android instrumentation run for this release.
+Battery savings and real lesson audio after a cover close remain unmeasured.
+Chapter rendering is unchanged. The recurring frozen-input issue remains open.

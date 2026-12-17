@@ -1,6 +1,6 @@
 # Beast Academy Android Wrapper
 
-![Version](https://img.shields.io/badge/version-0.7.13-blue.svg)
+![Version](https://img.shields.io/badge/version-0.7.14-blue.svg)
 
 A streamlined Android application that provides a native container for the Beast Academy online learning platform. This project is unofficial, and it's not affiliated with beastacademy.com at all. I built this for my kids.
 
@@ -11,7 +11,10 @@ A streamlined Android application that provides a native container for the Beast
 | :---: | :---: |
 | ![Launcher Icon](app/src/main/res/drawable/logo.png) | ![Splash Logo](app/src/main/res/drawable/splash.png) |
 
-## Version 0.7.13
+## Version 0.7.14
+
+When the app pauses, it suspends the site’s Web Audio context directly.
+Touch or mouse input can resume playback when you return.
 
 The [release APK](https://github.com/JohnTheodore/beastacademy-android/releases/latest)
 accepts sign-in redirects through `sso.beastacademy.com` and `sso.aopsacademy.org`.
@@ -28,7 +31,7 @@ The release uses Beast Academy's own lesson input handlers. The adapter for
 two older website versions lives in the browser tests only. Native cancellation,
 touch diagnostics and chapter tile repainting remain in the app.
 Recurring frozen drag remains [open](https://github.com/JohnTheodore/beastacademy-android/issues/1).
-See [release validation](docs/releases/v0.7.13.txt).
+See [release validation](docs/releases/v0.7.14.txt).
 
 ## Build and test
 

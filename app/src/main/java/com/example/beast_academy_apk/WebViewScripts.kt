@@ -11,12 +11,8 @@ internal object WebViewScripts {
           });
         } catch(e) {}
         try {
-          if (target.Howler) {
-            target.Howler.pause();
-            if (target.Howler.ctx && target.Howler.ctx.state === 'running') {
-              target.Howler.ctx.suspend();
-            }
-          }
+          const ctx = target.Howler && target.Howler.ctx;
+          if (ctx && ctx.state === 'running') ctx.suspend();
         } catch(e) {}
         try {
           for (var i = 0; i < target.frames.length; i++) {
